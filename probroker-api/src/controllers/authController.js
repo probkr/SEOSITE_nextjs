@@ -10,7 +10,7 @@ const { normalizePhone, isValidPhone, maskPhone, issueOtp, checkOtp } = require(
 const WebUser = require('../models/WebUser');
 const { getCurrentUser, setUserSession, clearUserSession } = require('../middleware/userAuth');
 const { adminPhones } = require('../middleware/adminAuth');
-const { ensureWallet } = require('../services/creditService');
+const { ensureWallet, creditBalance } = require('../services/creditService');
 const { sessionCookieOpts } = require('../config/cookies');
 
 const cookieOpts = () => ({ ...sessionCookieOpts(), maxAge: 7 * 24 * 60 * 60 * 1000 });
@@ -102,7 +102,7 @@ exports.me = async (req, res) => {
   }
   // Also covers sessions that started before wallets existed, which never pass through login.
   const wallet = await ensureWallet(user);
-  res.json({ phone: user.phone, name: user.name, email: user.email || '', freeCredits: wallet.freeCredits });
+  res.json({ phone: user.phone, name: user.name, email: user.email || '', freeCredits: await creditBalance(wallet) });
 };
 
 exports.logout = async (req, res) => {

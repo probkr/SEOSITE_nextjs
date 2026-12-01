@@ -49,8 +49,11 @@ function PopupBody({ contact, propertyTitle, href }) {
     return (
       <>
         <p className="text-sm font-semibold text-red-600 text-center">{message}</p>
-        <p className="text-sm text-gray-600 text-center mt-1 mb-4">You can still send an inquiry from the property page.</p>
-        <Link href={href} className="btn-primary w-full !py-2.5 text-sm">View property</Link>
+        <p className="text-sm text-gray-600 text-center mt-1 mb-4">Pick a plan to get more contacts, or send an inquiry from the property page.</p>
+        <div className="grid grid-cols-2 gap-2">
+          <Link href="/plans/" className="btn-primary !py-2.5 text-sm">See plans</Link>
+          <Link href={href} className="btn-outline !py-2.5 text-sm">View property</Link>
+        </div>
       </>
     );
   }

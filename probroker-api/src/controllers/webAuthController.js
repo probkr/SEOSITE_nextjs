@@ -3,7 +3,7 @@ const { v4: uuidv4 } = require('uuid');
 const WebUser = require('../models/WebUser');
 const { normalizePhone, maskPhone, issueOtp, checkOtp } = require('../services/otpService');
 const { setUserSession } = require('../middleware/userAuth');
-const { ensureWallet } = require('../services/creditService');
+const { ensureWallet, creditBalance } = require('../services/creditService');
 
 const SIGNUP = 'web-signup';
 const LOGIN = 'web-login';
@@ -40,7 +40,8 @@ async function startSession(res, user, sid) {
   setUserSession(res, { userId: user.id, phone: user.phone, name: user.name, email: user.email, src: 'web', sid });
   const wallet = await ensureWallet({ userId: user.id, phone: user.phone, name: user.name })
     .catch((e) => console.error('[credits] wallet setup failed:', e));
-  return { ...publicUser(user), freeCredits: wallet?.freeCredits };
+  const freeCredits = wallet ? await creditBalance(wallet).catch(() => wallet.freeCredits) : undefined;
+  return { ...publicUser(user), freeCredits };
 }
 
 function readOtpBody(body = {}) {
@@ -134,4 +135,36 @@ exports.loginVerify = async (req, res) => {
   }
 
   res.json({ success: true, user: await startSession(res, user, session.authToken) });
+};
+
+// ---------- Profile: name + email for the logged-in user ----------
+// POST /auth/profile { name, email } (logged in). Website accounts update web_users; sessions from
+// the older OTP flow update the "users" collection. The login cookie is signed again with the new
+// name/email, because /auth/me and the header read them from it.
+exports.updateProfile = async (req, res) => {
+  const body = req.body || {};
+  const name = String(body.name || '').trim().replace(/\s+/g, ' ');
+  const email = String(body.email || '').trim().toLowerCase();
+  if (!NAME_RE.test(name)) return fail(res, 400, 'Please enter your name (letters only, 2-60 characters).', 'INVALID_NAME');
+  if (email && !EMAIL_RE.test(email)) return fail(res, 400, 'Please enter a valid email address.', 'INVALID_EMAIL');
+
+  const { exp, iat, ...session } = req.user;
+  const now = new Date().toISOString();
+  if (session.src === 'web') {
+    // Leave email out entirely when empty (see the partial unique index on WebUser.email).
+    const update = email ? { $set: { name, email, updatedAt: now } } : { $set: { name, updatedAt: now }, $unset: { email: '' } };
+    try {
+      const r = await WebUser.updateOne({ id: session.userId }, update);
+      if (!r.matchedCount) return fail(res, 404, 'Account not found. Please log in again.', 'NOT_FOUND');
+    } catch (e) {
+      if (e.code === 11000) return fail(res, 409, 'This email is already used by another account.', 'EMAIL_TAKEN');
+      throw e;
+    }
+  } else {
+    const User = require('../models/User');
+    await User.updateOne({ phone: session.phone }, email ? { $set: { name, email } } : { $set: { name }, $unset: { email: '' } });
+  }
+
+  setUserSession(res, { ...session, name, email: email || undefined });
+  res.json({ success: true, user: { name, email, phone: session.phone } });
 };

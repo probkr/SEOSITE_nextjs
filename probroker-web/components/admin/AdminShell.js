@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { clientFetch } from '@/lib/api';
+import NavigationProgress from '@/components/NavigationProgress';
 
 const NAV = [
   { href: '/admin', label: 'Dashboard', icon: '🏠', exact: true },
@@ -19,6 +20,8 @@ const NAV = [
   { href: '/admin/pages', label: 'Pages', icon: '📄' },
   { href: '/admin/redirects', label: 'Redirects', icon: '🔀' },
   { href: '/admin/ads', label: 'Ads', icon: '📢' },
+  { href: '/admin/subscription', label: 'Subscription', icon: '💎' },
+  { href: '/admin/paid-users', label: 'Paid Users', icon: '👑' },
   { href: '/admin/settings', label: 'Settings', icon: '⚙️' }
 ];
 
@@ -100,6 +103,7 @@ export default function AdminShell({ children }) {
         </a>
       </header>
 
+      <NavigationProgress />
       <main className="ml-60 mt-14 p-6 min-h-[calc(100vh-56px)]">{children}</main>
     </div>
   );

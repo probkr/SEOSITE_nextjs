@@ -5,6 +5,7 @@ const auth = require('../controllers/authController');
 const webAuth = require('../controllers/webAuthController');
 const pub = require('../controllers/publicController');
 const contact = require('../controllers/contactController');
+const subs = require('../controllers/subscriptionController');
 const { requireAdmin } = require('../middleware/adminAuth');
 const { requireUser } = require('../middleware/userAuth');
 
@@ -23,10 +24,16 @@ router.post('/auth/signup/send-otp', wrap(webAuth.signupSendOtp));
 router.post('/auth/signup/verify', wrap(webAuth.signupVerify));
 router.post('/auth/login/send-otp', wrap(webAuth.loginSendOtp));
 router.post('/auth/login/verify', wrap(webAuth.loginVerify));
+router.post('/auth/profile', requireUser, wrap(webAuth.updateProfile));
 
 // "Get Contact" on a property page: spends one credit from the user's PaidUsers wallet
 router.post('/properties/contact', requireUser, wrap(contact.getContact));
 router.get('/my-contacts', requireUser, wrap(contact.myContacts));
+
+// /plans/checkout: Razorpay order for the chosen plan, then signature check that adds the credits
+router.post('/subscription/order', requireUser, wrap(subs.createOrder));
+router.post('/subscription/verify', requireUser, wrap(subs.verifyPayment));
+router.get('/my-subscription', requireUser, wrap(subs.mySubscription));
 
 router.post('/admin/login/send-otp', wrap(auth.adminSendOtp));
 router.post('/admin/login/verify', wrap(auth.adminVerifyOtp));

@@ -2,9 +2,17 @@ const express = require('express');
 const router = express.Router();
 const pub = require('../controllers/publicController');
 const ads = require('../controllers/adsController');
+const subs = require('../controllers/subscriptionController');
 
 router.get('/ads', ads.publicAds);
 router.post('/ads/:adId/click', ads.countAdClick);
+
+router.get('/subscription/plans', subs.publicPlans);
+router.post('/subscription/promo', subs.checkPromo);
+router.get('/subscription/coupons', subs.publicCoupons);
+router.get('/subscription/exit-offer', subs.exitOffer);
+router.get('/subscription/spin-offer', subs.spinOffer);
+router.post('/subscription/spin', subs.spin);
 
 router.get('/cities', pub.listCities);
 router.get('/site-settings', pub.getSiteSettings);

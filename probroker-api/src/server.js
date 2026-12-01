@@ -38,6 +38,9 @@ const siteCors = cors({
 // Mounted before the body limits below because listing batches can be large. Browser callers such
 // as the CRM must be listed in CORS_ORIGINS, and every caller still needs the key.
 app.use('/api/v1/webhooks', siteCors, express.json({ limit: '50mb' }), webhookRoutes);
+// Razorpay calls this server-to-server. The signature covers the exact bytes it sent, so the body
+// must stay raw (express.json below would re-encode it).
+app.post('/api/v1/subscription/razorpay-webhook', express.raw({ type: 'application/json', limit: '1mb' }), require('./controllers/subscriptionController').razorpayWebhook);
 
 app.use(siteCors);
 app.use(cookieParser());

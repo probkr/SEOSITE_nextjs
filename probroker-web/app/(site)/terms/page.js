@@ -28,6 +28,7 @@ export default async function StaticPage() {
     <div className="container-px py-10 max-w-3xl">
       <JsonLd data={page.customSchema} />
       <h1 className="text-3xl font-bold font-heading mb-2 text-gray-900">{title}</h1>
+      <p className="text-gray-600 mb-4">AllFlats connects property owners, buyers, tenants and brokers across India&apos;s Tier 1 cities.</p>
       <LegalDocument doc={TERMS} />
     </div>
   );

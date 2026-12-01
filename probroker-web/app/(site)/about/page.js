@@ -65,7 +65,7 @@ export default async function AboutPage() {
           <p className="mt-4 text-primary-100 max-w-3xl mx-auto text-lg leading-relaxed">
             Welcome to AllFlats, a product of Vocal Connect Pvt. Ltd. We are a technology-driven platform
             dedicated to simplifying property transactions by bridging the gap between property owners and
-            brokers in Ahmedabad and Gandhinagar.
+            brokers across India&apos;s Tier 1 cities.
           </p>
         </div>
       </section>

@@ -48,6 +48,11 @@ module.exports = {
           '0%': { opacity: '0', transform: 'translateY(14px)' },
           '100%': { opacity: '1', transform: 'translateY(0)' },
         },
+        // Page-change loading popup (NavigationProgress).
+        'fade-in': {
+          '0%': { opacity: '0' },
+          '100%': { opacity: '1' },
+        },
         'pop-in': {
           '0%': { opacity: '0', transform: 'scale(0.92)' },
           '100%': { opacity: '1', transform: 'scale(1)' },
@@ -78,6 +83,7 @@ module.exports = {
         'ticker-in': 'ticker-in 0.45s ease-out',
         'fade-up': 'fade-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) both',
         'pop-in': 'pop-in 0.35s cubic-bezier(0.22, 1, 0.36, 1) both',
+        'fade-in': 'fade-in 0.2s ease-out both',
         float: 'float 6s ease-in-out infinite',
         'float-slow': 'float 8s ease-in-out 1s infinite',
         blob: 'blob 14s ease-in-out infinite',

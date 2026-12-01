@@ -1,7 +1,7 @@
 const Property = require('../models/Property');
 const UserByContact = require('../models/UserByContact');
 const { normalizePhone } = require('../services/otpService');
-const { hasContact, ensureWallet, spendCredit, saveContacts } = require('../services/creditService');
+const { hasContact, ensureWallet, spendCredit, saveContacts, creditBalance } = require('../services/creditService');
 
 // POST /api/v1/properties/contact { propertyId } -- the only public route that returns a listing's
 // phone number. Costs one credit the first time a user opens a property, and nothing after that.
@@ -30,7 +30,8 @@ exports.getContact = async (req, res) => {
       contactName: prop.contactName,
       contactPhone: prop.contactPhone,
       charged,
-      freeCredits: wallet.freeCredits,
+      // Free coins + contacts left on active plans (the site shows this one number).
+      freeCredits: await creditBalance(wallet),
     });
   };
 
@@ -45,7 +46,7 @@ exports.getContact = async (req, res) => {
   const latest = await ensureWallet(req.user);
   if (latest.unlockedProperties.some((u) => u.propertyId === propertyId)) return send(latest, false);
 
-  res.status(402).json({ success: false, error: "You've used all your free coins.", code: 'NO_CREDITS', freeCredits: latest.freeCredits });
+  res.status(402).json({ success: false, error: 'You have no contacts left. Pick a plan to get more.', code: 'NO_CREDITS', freeCredits: await creditBalance(latest) });
 };
 
 // GET /api/v1/my-contacts -- the listings this user has taken the contact of, newest first, with

@@ -5,7 +5,9 @@
 const OtpSession = require('../models/OtpSession');
 const { sendOtpSms, verifyOtpSession } = require('./smsService');
 
-const OTP_TTL_MS = 10 * 60 * 1000;
+const OTP_TTL_MS = 10 * 60 * 1000; // how long an OTP stays valid
+// At most MAX_SENDS_PER_WINDOW OTPs per number in any RATE_WINDOW_MS, so nobody waits over a minute.
+const RATE_WINDOW_MS = 60 * 1000;
 const MAX_SENDS_PER_WINDOW = 3;
 const MAX_ATTEMPTS = 3;
 
@@ -21,10 +23,13 @@ const maskPhone = (phone) => `****${phone.slice(-4)}`;
 // Sends an OTP and stores the session. `extra` (name, email, ...) is kept on the session so the
 // verify step can trust it instead of re-reading it from the client.
 async function issueOtp({ phone, purpose, ...extra }) {
-  const windowStart = new Date(Date.now() - OTP_TTL_MS).toISOString();
-  const recentCount = await OtpSession.countDocuments({ phone, createdAt: { $gte: windowStart } });
-  if (recentCount >= MAX_SENDS_PER_WINDOW) {
-    return { ok: false, status: 429, error: 'Too many OTP requests. Please wait 10 minutes.' };
+  const windowStart = new Date(Date.now() - RATE_WINDOW_MS).toISOString();
+  const recent = await OtpSession.find({ phone, createdAt: { $gte: windowStart } }, { _id: 0, createdAt: 1 })
+    .sort({ createdAt: 1 }).lean();
+  if (recent.length >= MAX_SENDS_PER_WINDOW) {
+    // Free again once the oldest send in the window is a minute old.
+    const wait = Math.max(1, Math.ceil((new Date(recent[0].createdAt).getTime() + RATE_WINDOW_MS - Date.now()) / 1000));
+    return { ok: false, status: 429, error: `Too many OTP requests. Please wait ${wait} second${wait === 1 ? '' : 's'}.` };
   }
 
   const result = await sendOtpSms(phone);

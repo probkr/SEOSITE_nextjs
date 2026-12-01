@@ -61,7 +61,7 @@ export default function Footer({ settings } = {}) {
             <img src="/images/brand/allflats-logo-light.png" alt="AllFlats" width={495} height={128} loading="lazy" className="h-10 w-auto" />
           </div>
           <p className="text-gray-400 leading-relaxed">
-            Verified residential &amp; commercial property listings across Ahmedabad, Gandhinagar and India&apos;s Tier 1 cities. Connect with owners and trusted brokers in one place.
+            Verified residential &amp; commercial property listings across India&apos;s Tier 1 cities. Connect with owners and trusted brokers in one place.
           </p>
           <div className="flex items-center gap-3 mt-4">
             {['Facebook', 'Instagram', 'YouTube'].map((s) => (

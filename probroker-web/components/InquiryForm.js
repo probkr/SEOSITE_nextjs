@@ -65,6 +65,9 @@ export default function InquiryForm({ propertyId, propertyTitle, contactName, ha
         )}
 
         {(contact.status === 'error' || contact.status === 'no-credits') && <p className="text-red-600 text-sm mt-2">{contact.message}</p>}
+        {contact.status === 'no-credits' && (
+          <a href="/plans/" className="inline-block text-sm font-semibold text-primary hover:underline mt-1">See plans for more contacts →</a>
+        )}
         {showContact && user === null && (
           <p className="text-xs text-gray-500 mt-2">Log in to view this number. New accounts get 10 free coins.</p>
         )}

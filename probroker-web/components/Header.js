@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import HeaderSearch from './HeaderSearch';
+import EditProfileModal from './auth/EditProfileModal';
 import { useWebUser, logoutWebUser } from '@/lib/webUser';
 import { openLogin } from '@/lib/loginModal';
 import { CITIES, CITY_EVENT, CITY_STORAGE_KEY } from '@/lib/config';
@@ -45,6 +46,8 @@ const PROFILE_LINKS = [
   { href: '/my-properties/', label: 'My Properties', icon: 'M3 12l9-9 9 9M5 10v10h14V10' },
   { href: '/my-requirements/', label: 'My Requirements', icon: 'M21 21l-4.35-4.35M11 18a7 7 0 100-14 7 7 0 000 14z' },
   { href: '/my-contacts/', label: 'My Contacts', icon: 'M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z' },
+  { href: '/my-plan/', label: 'My Plan', icon: 'M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z' },
+  { href: '/plans/', label: 'Plans & Pricing', icon: 'M5 3l3.5 4L12 3l3.5 4L19 3v12a2 2 0 01-2 2H7a2 2 0 01-2-2V3zm0 18h14' },
   { href: '/my-saved/', label: 'My Saved', icon: 'M12 20.5l-.73-.66C5.72 14.83 2.5 11.83 2.5 8.28 2.5 5.4 4.78 3.12 7.66 3.12c1.63 0 3.2.76 4.34 2.06a5.9 5.9 0 014.34-2.06c2.88 0 5.16 2.28 5.16 5.16 0 3.55-3.22 6.55-8.77 11.56l-.73.66z' },
   { href: '/post-property/', label: 'Post Property', icon: 'M12 4v16m8-8H4' },
   { href: '/contact/', label: 'Help & Support', icon: 'M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z' },
@@ -107,8 +110,13 @@ function ProfileMenu({ onDark }) {
   const pathname = usePathname();
   const router = useRouter();
   const user = useWebUser();
+  const [editing, setEditing] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(boxRef, open, close);
+  // Logged in with only a mobile number: nudge them to add their name and email.
+  const hasName = Boolean(user?.name && user.name !== 'User');
+  const incomplete = Boolean(user && (!hasName || !user.email));
+  const openEdit = () => { close(); setEditing(true); };
 
   // Navigating away should never leave the menu hanging open.
   useEffect(close, [pathname, close]);
@@ -138,8 +146,9 @@ function ProfileMenu({ onDark }) {
         }`}
       >
         {user ? (
-          <span className="w-8 h-8 rounded-full flex items-center justify-center bg-primary text-white text-xs font-bold">
+          <span className="relative w-8 h-8 rounded-full flex items-center justify-center bg-primary text-white text-xs font-bold">
             {initialsOf(user.name)}
+            {incomplete && <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-white" aria-label="Profile incomplete" />}
           </span>
         ) : (
           <span className={`w-8 h-8 rounded-full flex items-center justify-center ${onDark ? 'bg-white/20' : 'bg-primary-50 text-primary'}`}>
@@ -149,19 +158,27 @@ function ProfileMenu({ onDark }) {
         <span className={`hidden sm:inline transition-transform ${open ? 'rotate-180' : ''}`}>{chevron}</span>
       </button>
 
+      {editing && user && <EditProfileModal user={user} onClose={() => setEditing(false)} />}
       {open && (
         <div role="menu" className="absolute right-0 top-full mt-2 w-64 bg-white rounded-xl shadow-dropdown border border-gray-100 py-2 z-50">
           <div className="px-4 pt-2 pb-3 border-b border-gray-100">
             {user ? (
+              <>
               <div className="flex items-center gap-3">
                 <span className="w-10 h-10 rounded-full bg-primary text-white text-sm font-bold flex items-center justify-center shrink-0">
                   {initialsOf(user.name)}
                 </span>
-                <div className="min-w-0">
-                  <div className="text-sm font-bold text-gray-900 truncate">Hello, {(user.name || '').split(' ')[0] || 'there'}</div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-bold text-gray-900 truncate">Hello, {(hasName ? user.name : '').split(' ')[0] || 'there'}</div>
                   <div className="text-xs text-gray-500 truncate">+91 {user.phone}</div>
+                  {user.email && <div className="text-[11px] text-gray-400 truncate">{user.email}</div>}
                 </div>
+                <button type="button" onClick={openEdit} role="menuitem" aria-label={incomplete ? 'Complete your profile' : 'Edit profile'} title={incomplete ? 'Complete your profile' : 'Edit profile'} className="relative w-8 h-8 shrink-0 rounded-lg flex items-center justify-center text-gray-400 hover:text-primary hover:bg-primary-50">
+                  {incomplete && <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-amber-400 ring-2 ring-white" aria-hidden="true" />}
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536M9 13l6.232-6.232a2.5 2.5 0 113.536 3.536L12.536 16.536 8 18l1.464-4.536z" /></svg>
+                </button>
               </div>
+              </>
             ) : (
               <>
                 <div className="flex items-center gap-3">
@@ -197,6 +214,17 @@ function ProfileMenu({ onDark }) {
               </li>
             ))}
           </ul>
+          {user && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={openEdit}
+              className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 hover:bg-primary-50 hover:text-primary"
+            >
+              <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
+              Edit Profile
+            </button>
+          )}
           {user && (
             <div className="mt-1 pt-1 border-t border-gray-100">
               <button
@@ -263,6 +291,7 @@ const ICONS = {
   societies: 'M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4',
   blog: 'M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z',
   about: 'M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z',
+  plans: 'M5 3l3.5 4L12 3l3.5 4L19 3v12a2 2 0 01-2 2H7a2 2 0 01-2-2V3zm0 18h14',
   contact: 'M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z',
 };
 
@@ -282,6 +311,7 @@ const MENU_LISTINGS = [
 const MENU_LINKS = [
   { href: '/societies/', label: 'Societies', icon: ICONS.societies },
   { href: '/blog/', label: 'Blog', icon: ICONS.blog },
+  { href: '/plans/', label: 'Plans', icon: ICONS.plans },
 ];
 
 // Compact menu: the chosen city's four listing pages as tiles, then the other pages as icon shortcuts.
@@ -576,6 +606,7 @@ export default function Header({ settings } = {}) {
           </div>
           <Link href="/societies/" className={`transition-colors ${navHover}`}>Societies</Link>
           <Link href="/blog/" className={`transition-colors ${navHover}`}>Blog</Link>
+          <Link href="/plans/" className={`transition-colors ${navHover}`}>Plans</Link>
         </nav>
 
         <div className="flex items-center gap-2">

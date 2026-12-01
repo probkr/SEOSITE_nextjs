@@ -3,6 +3,7 @@ const multer = require('multer');
 const router = express.Router();
 const admin = require('../controllers/adminController');
 const ads = require('../controllers/adsController');
+const subs = require('../controllers/subscriptionController');
 const { requireAdmin } = require('../middleware/adminAuth');
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
@@ -88,6 +89,15 @@ router.post('/ads/save', ads.saveAd);
 router.post('/ads/upload-image', ads.uploadAdImage);
 router.post('/ads/:adId/toggle', ads.toggleAd);
 router.post('/ads/:adId/delete', ads.deleteAd);
+
+// Subscription: plans, features, pricing, promo codes (:kind = plans | features | pricing | promos)
+router.get('/subscription', subs.overview);
+router.get('/paid-users', subs.paidUsers);
+router.post('/paid-users/:id/expire', subs.expireSubscription);
+router.post('/paid-users/:id/extend', subs.extendSubscription);
+router.post('/subscription/:kind/save', subs.save);
+router.post('/subscription/:kind/:id/toggle', subs.toggle);
+router.post('/subscription/:kind/:id/delete', subs.remove);
 
 // Blog
 router.get('/blog', admin.listBlogAdmin);

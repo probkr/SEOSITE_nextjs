@@ -31,7 +31,7 @@ export default async function BlogListPage({ searchParams }) {
       <section className="bg-brand-hero">
         <div className="container-px py-14 text-center">
           <h1 className="text-3xl md:text-4xl font-extrabold font-heading text-white">AllFlats Blog</h1>
-          <p className="mt-3 text-primary-100 max-w-xl mx-auto">Real estate guides, market insights, and tips for buyers, sellers &amp; tenants in Ahmedabad &amp; Gandhinagar.</p>
+          <p className="mt-3 text-primary-100 max-w-xl mx-auto">Real estate guides, market insights, and tips for buyers, sellers &amp; tenants across India&apos;s Tier 1 cities.</p>
         </div>
       </section>
 
