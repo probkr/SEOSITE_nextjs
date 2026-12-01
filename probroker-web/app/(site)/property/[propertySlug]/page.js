@@ -335,7 +335,7 @@ export default async function PropertyPage({ params }) {
                 inquiry cards below stay pinned, so the tall sidebar never runs off-screen.
                 Hidden while no ad is live, so the gap doesn't show either. */}
             <div className="empty:hidden mb-4">
-              <AdSlot placement="listing" city={prop.citySlug} slot={0} />
+              <AdSlot placement="listing" city={prop.citySlug} position="sidebar" />
             </div>
             <div className="lg:sticky lg:top-24">
               <InquiryForm

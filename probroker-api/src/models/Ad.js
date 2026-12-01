@@ -6,12 +6,15 @@ const mongoose = require('mongoose');
 // documents still load. An active ad shows in every city, every day.
 const AdSchema = new mongoose.Schema({
   id: { type: String, required: true, unique: true },
-  title: { type: String, required: true },
+  title: { type: String, default: '' }, // optional ad name (admin list, picture alt text)
   subtitle: { type: String, default: '' },
   image_url: { type: String, required: true },
   link_url: { type: String, required: true },
   cta_text: { type: String, default: 'Know More' },
   placements: { type: [String], default: [] },
+  // Where on the page: 'feed' (wide banner between property cards) or 'sidebar' (square, right
+  // side). Empty = both (ads saved before this field existed).
+  positions: { type: [String], default: [] },
   cities: { type: [String], default: [] },
   priority: { type: Number, default: 0 },
   start_date: { type: String, default: '' },

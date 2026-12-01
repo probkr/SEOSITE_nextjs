@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import JsonLd from './JsonLd';
-import { ListingFilterBar } from './ListingFilters';
+import { ListingFilterBar, ListingSort } from './ListingFilters';
 import LeadCaptureCard from './LeadCaptureCard';
 import AdSlot from './AdSlot';
 import { ListingResultsProvider } from './ListingResultsProvider';
@@ -69,7 +69,13 @@ export default function ListingView({ data, basePath }) {
         </nav>
       </div>
 
-      <ListingHeading h1={h1} total={total} page={page} />
+      {/* Heading on the left; desktop: "Sort by" on the right, over the sidebar column. */}
+      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-8 lg:items-end">
+        <div className="min-w-0"><ListingHeading h1={h1} total={total} page={page} /></div>
+        <div className="hidden lg:flex justify-end pb-1">
+          <ListingSort activeFilters={activeFilters} transactionType={transactionType} />
+        </div>
+      </div>
 
       {area?.description && (
         <p className="text-sm text-gray-600 mt-1 max-w-3xl leading-relaxed">{area.description}</p>
@@ -132,7 +138,7 @@ export default function ListingView({ data, basePath }) {
                 scrolling. Phones skip it (the feed has its own ads); hidden while no ad is live,
                 so neither it nor its gap shows. */}
             <div className="hidden lg:block lg:empty:hidden mb-6">
-              <AdSlot placement="listing" city={city?.slug} slot={-1} />
+              <AdSlot placement="listing" city={city?.slug} position="sidebar" />
             </div>
 
             <div className="space-y-6">

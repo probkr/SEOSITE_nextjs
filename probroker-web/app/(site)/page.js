@@ -225,7 +225,7 @@ export default async function HomePage() {
           <div className="absolute -top-24 right-0 h-72 w-72 md:h-96 md:w-96 rounded-full bg-accent/15 blur-3xl motion-safe:animate-blob" />
         </div>
         {/* Phones get a compact heading and the points one at a time, so the search box fits on the first screen. */}
-        <div className="container-px relative pt-6 pb-10 md:pt-20 md:pb-28 text-center">
+        <div className="container-px relative pt-6 pb-10 md:pt-20 md:pb-12 text-center">
 
           <h1 className="text-[28px] sm:text-4xl md:text-6xl font-extrabold font-heading text-gray-900 tracking-tight leading-[1.1] md:leading-[1.05]">
             Find your next home,<br className="hidden md:block" />{' '}
@@ -252,7 +252,7 @@ export default async function HomePage() {
       {/* One card split into cells by 1px gaps over a gray backing, so the dividers stay
           right in both the 2-column (mobile) and 4-column layouts. */}
       <section className="bg-white">
-        <div className="container-px py-6 md:py-8">
+        <div className="container-px py-6 md:pt-6 md:pb-8">
           <ul className="grid grid-cols-2 lg:grid-cols-4 gap-px overflow-hidden rounded-2xl border border-gray-100 bg-gray-100 shadow-card">
             {TRUST_BADGES.map((b) => (
               // Icon above the text on phones (half-width cells are too narrow for side by side).

@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import { startNavigationProgress } from '@/components/NavigationProgress';
 import HeaderSearch from '@/components/HeaderSearch';
+import CitySelect from '@/components/CitySelect';
 
 // Layout effects only run in the browser; this avoids React's server-render warning.
 const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
@@ -235,7 +236,11 @@ function useFixedPanel(open, wrapRef, btnRef, panelRef, { width = PANEL_WIDTH, a
   return pos;
 }
 
-function Dropdown({ id, label, active, openId, setOpenId, children, width, align = 'left' }) {
+// Plain trigger: just text + caret, no box (Sort by above the sidebar).
+const plainTrigger = (active) =>
+  `inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap transition-colors ${active ? 'text-primary' : 'text-gray-800 hover:text-primary'}`;
+
+function Dropdown({ id, label, active, openId, setOpenId, children, width, align = 'left', plain = false }) {
   const ref = useRef(null);
   const btnRef = useRef(null);
   const panelRef = useRef(null);
@@ -244,7 +249,7 @@ function Dropdown({ id, label, active, openId, setOpenId, children, width, align
 
   return (
     <div ref={ref} className="relative shrink-0">
-      <button ref={btnRef} type="button" onClick={() => setOpenId(open ? null : id)} className={trigger(active)} aria-expanded={open}>
+      <button ref={btnRef} type="button" onClick={() => setOpenId(open ? null : id)} className={plain ? plainTrigger(active) : trigger(active)} aria-expanded={open}>
         {label}
         <Caret open={open} />
       </button>
@@ -856,7 +861,7 @@ function CategoryToggle({ s, id = 'pick-cat' }) {
   return <PickDropdown s={s} id={id} options={CATEGORY_OPTIONS} value={s.category} onChange={s.setCategory} />;
 }
 
-function SortDropdown({ s, withPrefix = false }) {
+function SortDropdown({ s, withPrefix = false, plain = false, id = 'sort' }) {
   const { f, openId, setOpenId, setParam, labels } = s;
   const label = withPrefix ? (
     <>
@@ -864,7 +869,7 @@ function SortDropdown({ s, withPrefix = false }) {
     </>
   ) : labels.sort;
   return (
-    <Dropdown id="sort" label={label} active={!!f.sort && f.sort !== 'newest'} openId={openId} setOpenId={setOpenId} align="right">
+    <Dropdown id={id} label={label} active={!!f.sort && f.sort !== 'newest'} openId={openId} setOpenId={setOpenId} align="right" plain={plain}>
       {SORT_OPTIONS.map((o) => (
         <button key={o.value} type="button" onClick={() => setParam('sort', o.value === 'newest' ? '' : o.value)} className={optBtn((f.sort || 'newest') === o.value)}>
           {o.label}
@@ -954,7 +959,10 @@ export function ListingFilterBar({ activeFilters = {}, resultCount: serverCount,
       {/* [&_input]:h-9: the shared search box is 10% shorter in this strip. */}
       <div className="strip-search-row lg:hidden container-px flex items-center gap-2 pt-1.5">
         <TransToggle s={s} id="pick-trans-m" />
-        <div className="flex-1 min-w-0 [&_input]:h-9"><HeaderSearch currentLabel={searchLabel} /></div>
+        <div className="flex-1 min-w-0 flex [&_input]:h-9 [&_input]:rounded-l-none">
+          <CitySelect />
+          <div className="flex-1 min-w-0"><HeaderSearch currentLabel={searchLabel} /></div>
+        </div>
       </div>
 
       {/* Phones: the whole row (Residential/Commercial, every filter, then Sort) scrolls sideways,
@@ -965,7 +973,11 @@ export function ListingFilterBar({ activeFilters = {}, resultCount: serverCount,
         <div className="hidden lg:flex items-center gap-2 shrink-0 pr-3 mr-1 border-r border-gray-200">
           <TransToggle s={s} />
           <CategoryToggle s={s} />
-          <div className="w-64 xl:w-80 [&_input]:h-9"><HeaderSearch currentLabel={searchLabel} /></div>
+          {/* City (short name) joined to the search box: one control. */}
+          <div className="w-72 xl:w-96 flex [&_input]:h-9 [&_input]:rounded-l-none">
+            <CitySelect />
+            <div className="flex-1 min-w-0"><HeaderSearch currentLabel={searchLabel} /></div>
+          </div>
         </div>
         <div className="lg:hidden shrink-0"><CategoryToggle s={s} id="pick-cat-m" /></div>
         <div ref={rowRef} className="relative flex items-center gap-2 shrink-0 sm:shrink sm:flex-1 sm:min-w-0 sm:overflow-x-auto lg:overflow-hidden no-scrollbar">
@@ -982,12 +994,22 @@ export function ListingFilterBar({ activeFilters = {}, resultCount: serverCount,
             </button>
           )}
         </div>
-        <div className="shrink-0 pl-2 sm:pl-3 pr-4 sm:pr-0 border-l border-gray-200">
+        {/* Desktop shows Sort by above the sidebar instead (ListingSort). */}
+        <div className="lg:hidden shrink-0 pl-2 sm:pl-3 pr-4 sm:pr-0 border-l border-gray-200">
           <SortDropdown s={s} withPrefix />
         </div>
       </div>
     </div>
   );
+}
+
+/**
+ * "Sort by: Newest First" as plain text, for the right side of the listing page above the sidebar
+ * (desktop). Reads and writes the same URL as the filter strip.
+ */
+export function ListingSort({ activeFilters = {}, transactionType }) {
+  const s = useListingFilters(activeFilters, [], transactionType);
+  return <SortDropdown s={s} withPrefix plain id="sort-side" />;
 }
 
 /** Self-contained filter card (used in the /search sidebar). */

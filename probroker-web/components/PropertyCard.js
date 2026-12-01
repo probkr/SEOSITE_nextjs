@@ -7,7 +7,6 @@ import PropertyMedia from './PropertyMedia';
 import CardActions from './CardActions';
 import ContactButton, { EnquiryButton } from './ContactButton';
 import ContactActions from './ContactActions';
-import FeatureIcon from './FeatureIcon';
 
 // Only My Contacts shows these: it keeps listings that have since left the site.
 const INACTIVE_LABEL = { sold: 'Sold', rented: 'Rented', pending: 'Not live' };
@@ -154,25 +153,28 @@ export default function PropertyCard({ p, variant = 'grid' }) {
 
   const place = [societyName, loc].filter(Boolean).join(' · ');
 
-  // Address line with a Google-Maps-style red pin. Pin and text open the place in Google Maps.
-  // It sits above the card-wide link (z-10, pointer-events-auto), so it doesn't open the listing.
+  // Address line: plain text (a click on it opens the listing, like the rest of the card), then a
+  // Google-Maps-style red pin after it. Only the pin opens the place in Google Maps; it sits above
+  // the card-wide link (z-10, pointer-events-auto), so it doesn't open the listing.
   // textCls: the grid card uses 15px, the row card ~10% larger to match its bigger title.
   // wrap: let the address run onto a second line instead of cutting it with "...".
-  const placeLink = (textCls = 'text-[15px]', wrap = false, pinCls) => place ? (
-    <a
-      href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}`}
-      target="_blank"
-      rel="noopener noreferrer"
-      title="View on Google Maps"
-      className={`group/map relative z-10 pointer-events-auto inline-flex items-center gap-1 max-w-full min-w-0 ${textCls} text-gray-500 hover:text-primary transition-colors`}
-    >
-      <MapsPin className={pinCls} />
-
-      <span className={`${wrap ? 'line-clamp-2 sm:truncate' : 'truncate'} group-hover/map:underline underline-offset-2`}>{place}</span>
-      <span className="sr-only">(opens Google Maps)</span>
-    </a>
+  // pinCls: the pin's size (30% larger than the text-sized pin it replaced).
+  const placeLink = (textCls = 'text-[15px]', wrap = false, pinCls = 'w-[23px] h-[23px]') => place ? (
+    <span className={`inline-flex items-center gap-1 max-w-full min-w-0 ${textCls} text-gray-500`}>
+      <span className={wrap ? 'line-clamp-2 sm:truncate' : 'truncate'}>{place}</span>
+      <a
+        href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        title="View on Google Maps"
+        aria-label={`View ${place} on Google Maps`}
+        className="relative z-10 pointer-events-auto shrink-0 -my-1 p-0.5 rounded-full hover:bg-red-50 hover:scale-110 transition"
+      >
+        <MapsPin className={pinCls} />
+      </a>
+    </span>
   ) : null;
-  const placeRow = placeLink('text-xs sm:text-[12px]', false, 'w-3.5 h-3.5 sm:w-4 sm:h-4');
+  const placeRow = placeLink('text-xs sm:text-[12px]', false, 'w-[18px] h-[18px] sm:w-[21px] sm:h-[21px]');
 
   const priceRow = (
     <div className="text-xl sm:text-base font-bold text-gray-900 font-heading leading-tight">
@@ -202,47 +204,6 @@ export default function PropertyCard({ p, variant = 'grid' }) {
             </span>
           </div>
         ))}
-      </div>
-    </div>
-  ) : null;
-
-  // Highlights: the listing's furnishings first (furnishingItems), then its amenities. The card
-  // shows six in one line that scrolls sideways (swipe / trackpad); the rest are a link to the
-  // property page, which lists them all. The line takes pointer events so a finger can drag it,
-  // and fades out on the right as a hint that there is more.
-  const HIGHLIGHT_LIMIT = 6;
-  const highlights = [...new Set(
-    [...(Array.isArray(p.furnishingItems) ? p.furnishingItems : []), ...(Array.isArray(p.amenities) ? p.amenities : [])]
-      .map((a) => String(a).trim())
-      .filter(Boolean),
-  )];
-  const moreHighlights = highlights.length - HIGHLIGHT_LIMIT;
-  // What the chips are: furnishings, amenities, or both ("Highlights").
-  const hasFurnishingItems = Array.isArray(p.furnishingItems) && p.furnishingItems.length > 0;
-  const hasAmenities = Array.isArray(p.amenities) && p.amenities.length > 0;
-  const highlightsLabel = hasFurnishingItems && hasAmenities ? 'Highlights' : hasFurnishingItems ? 'Furnishings' : 'Amenities';
-  // bleed: pulls the scrolling line out to the card edges; it must match the card's side padding.
-  // label: 'above' puts the name on its own line; 'inline' puts it at the start of the chip row.
-  const highlightsBlock = (bleed = '-mx-4 px-4 scroll-px-4', label = 'above') => highlights.length > 0 ? (
-    <div className={label === 'inline' ? 'flex items-center gap-2 min-w-0' : ''}>
-      <div className={`shrink-0 text-[9px] sm:text-[11px] font-semibold uppercase tracking-wide text-gray-400 ${label === 'inline' ? '' : 'mb-1 sm:mb-1.5'}`}>
-        {highlightsLabel}
-      </div>
-      <div className={`${label === 'inline' ? 'flex-1 min-w-0 ' : ''}${bleed} flex gap-1.5 overflow-x-auto no-scrollbar snap-x pointer-events-auto [mask-image:linear-gradient(to_right,black_85%,transparent)]`}>
-        {highlights.slice(0, HIGHLIGHT_LIMIT).map((name) => (
-          <span key={name} className="snap-start shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-md border border-gray-100 bg-gray-50 px-1.5 py-0.5 sm:px-2 sm:py-1 text-[11px] sm:text-xs text-gray-700">
-            <span className="text-primary"><FeatureIcon name={name} className="w-3 h-3 sm:w-3.5 sm:h-3.5" /></span>
-            {name}
-          </span>
-        ))}
-        {moreHighlights > 0 && (
-          <Link
-            href={href}
-            className="snap-start shrink-0 whitespace-nowrap relative z-10 inline-flex items-center rounded-md px-2 py-1 pr-6 text-xs font-semibold text-primary hover:underline"
-          >
-            View more (+{moreHighlights})
-          </Link>
-        )}
       </div>
     </div>
   ) : null;
@@ -370,7 +331,7 @@ export default function PropertyCard({ p, variant = 'grid' }) {
             <div className="flex-1 min-w-0">
               {titleRow}
               <div className="mt-0.5 flex min-w-0">
-                {placeLink('text-[11.5px] sm:text-[13px]', true, 'w-3.5 h-3.5')}
+                {placeLink('text-[11.5px] sm:text-[13px]', true, 'w-[18px] h-[18px]')}
               </div>
             </div>
             <div className="shrink-0">
@@ -398,14 +359,7 @@ export default function PropertyCard({ p, variant = 'grid' }) {
               ))}
             </div>
           )}
-          {/* Amenities / furnishings line, with a divider under it. Shown only when the listing has
-              some (no description text here). Phones skip this line; the taller photo strip above
-              uses that space instead. */}
-          {highlights.length > 0 && (
-            <div className="hidden sm:block pb-2.5 border-b border-gray-100">
-              <div className="h-7">{highlightsBlock('-mr-4 pr-4 sm:-mr-5 sm:pr-5', 'inline')}</div>
-            </div>
-          )}
+          {/* No furnishings / amenities chips here, so every card in the list is the same height. */}
           {/* Two equal halves around the line, so the line sits in the exact middle of the row. */}
           <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 mt-auto">
             {/* "Posted by Owner, 7 days ago" on the left, a thin line in the middle of the row,

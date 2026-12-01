@@ -8,6 +8,7 @@ import EditProfileModal from './auth/EditProfileModal';
 import { useWebUser, logoutWebUser } from '@/lib/webUser';
 import { openLogin } from '@/lib/loginModal';
 import { CITIES, CITY_EVENT, CITY_STORAGE_KEY } from '@/lib/config';
+import { cityRoute, isCitySlug, rememberCity, urlForCity } from '@/lib/cityRoute';
 
 // Solid call-to-action: the main thing an owner comes to do. White on the dark hero header.
 const postBtnCls = (onDark) =>
@@ -45,12 +46,10 @@ function useDismiss(ref, open, close) {
 const PROFILE_LINKS = [
   { href: '/my-properties/', label: 'My Properties', icon: 'M3 12l9-9 9 9M5 10v10h14V10' },
   { href: '/my-requirements/', label: 'My Requirements', icon: 'M21 21l-4.35-4.35M11 18a7 7 0 100-14 7 7 0 000 14z' },
-  { href: '/my-contacts/', label: 'My Contacts', icon: 'M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z' },
-  { href: '/my-plan/', label: 'My Plan', icon: 'M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z' },
+  { href: '/my-contacts/', label: 'Contacted Properties', icon: 'M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z' },
+  { href: '/my-plan/', label: 'Plan Details', icon: 'M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z' },
   { href: '/plans/', label: 'Plans & Pricing', icon: 'M5 3l3.5 4L12 3l3.5 4L19 3v12a2 2 0 01-2 2H7a2 2 0 01-2-2V3zm0 18h14' },
   { href: '/my-saved/', label: 'My Saved', icon: 'M12 20.5l-.73-.66C5.72 14.83 2.5 11.83 2.5 8.28 2.5 5.4 4.78 3.12 7.66 3.12c1.63 0 3.2.76 4.34 2.06a5.9 5.9 0 014.34-2.06c2.88 0 5.16 2.28 5.16 5.16 0 3.55-3.22 6.55-8.77 11.56l-.73.66z' },
-  { href: '/post-property/', label: 'Post Property', icon: 'M12 4v16m8-8H4' },
-  { href: '/contact/', label: 'Help & Support', icon: 'M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z' },
 ];
 
 const userIcon = (
@@ -215,17 +214,6 @@ function ProfileMenu({ onDark }) {
             ))}
           </ul>
           {user && (
-            <button
-              type="button"
-              role="menuitem"
-              onClick={openEdit}
-              className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 hover:bg-primary-50 hover:text-primary"
-            >
-              <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
-              Edit Profile
-            </button>
-          )}
-          {user && (
             <div className="mt-1 pt-1 border-t border-gray-100">
               <button
                 type="button"
@@ -242,31 +230,6 @@ function ProfileMenu({ onDark }) {
       )}
     </div>
   );
-}
-
-const CATEGORY_SEG_RE = /^(residential|commercial)-property-for-(sale|rent)$/;
-const isCitySlug = (s) => CITIES.some((c) => c.slug === s);
-
-// Where the city sits in a URL, or null on pages that belong to no city (home, a property, ...).
-// The three shapes are /{city}/..., /residential|commercial/{trans}/{city}/... and /societies/{city}/.
-function cityRoute(pathname) {
-  const segs = pathname.split('/').filter(Boolean);
-  if (isCitySlug(segs[0])) return { segs, city: segs[0], kind: 'city' };
-  if ((segs[0] === 'residential' || segs[0] === 'commercial') && isCitySlug(segs[2])) return { segs, city: segs[2], kind: 'category' };
-  if (segs[0] === 'societies' && isCitySlug(segs[1])) return { segs, city: segs[1], kind: 'societies' };
-  return null;
-}
-
-// The same kind of page for another city. Area and society parts are dropped: they belong to the
-// old city. Returns null when the current page isn't about a city.
-function pathForCity(pathname, slug) {
-  const route = cityRoute(pathname);
-  if (!route) return null;
-  const { segs, kind } = route;
-  if (kind === 'category') return `/${segs[0]}/${segs[1]}/${slug}/`;
-  if (kind === 'societies') return `/societies/${slug}/`;
-  const listing = segs.slice(1).find((s) => CATEGORY_SEG_RE.test(s));
-  return listing ? `/${slug}/${listing}/` : `/${slug}/`;
 }
 
 // The city last picked in any CityPicker (they all broadcast CITY_EVENT), for the mobile menu links.
@@ -321,7 +284,7 @@ function MobileMenu({ withSearch }) {
     <div
       className={`${withSearch ? '' : 'xl:hidden'} border-t border-gray-100 bg-white px-4 pt-3 pb-4 max-h-[calc(100dvh-4rem)] overflow-y-auto lg:absolute lg:right-4 lg:top-full lg:mt-2 lg:w-[24rem] lg:max-h-[calc(100vh-5.5rem)] lg:rounded-2xl lg:border lg:shadow-dropdown`}
     >
-      <div className="sm:hidden mb-3"><CityPicker onDark={false} full /></div>
+      <div className="mb-3"><CityPicker onDark={false} full /></div>
 
       <div className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2">
         Explore in <span className="text-primary">{city.name}</span>
@@ -378,8 +341,7 @@ function CityPicker({ onDark, full = false }) {
 
   const remember = useCallback((slug) => {
     setCity(slug);
-    try { localStorage.setItem(CITY_STORAGE_KEY, slug); } catch {}
-    window.dispatchEvent(new CustomEvent(CITY_EVENT, { detail: slug }));
+    rememberCity(slug);
   }, []);
 
   // On a city page the URL decides, so the picker can never disagree with the listings below it.
@@ -399,15 +361,9 @@ function CityPicker({ onDark, full = false }) {
   function choose(slug) {
     setOpen(false);
     remember(slug);
-    const target = pathForCity(pathname || '', slug);
-    if (!target || slug === cityRoute(pathname || '')?.city) return;
-    // Filters carry over to the new city, except the locality (it belongs to the old city) and
-    // the page number.
-    const params = new URLSearchParams(window.location.search);
-    params.delete('area');
-    params.delete('page');
-    const qs = params.toString();
-    router.push(qs ? `${target}?${qs}` : target);
+    // Same page for the new city; filters carry over except the locality and the page number.
+    const url = urlForCity(pathname, window.location.search, slug);
+    if (url) router.push(url);
   }
 
   const current = CITIES.find((c) => c.slug === city) || CITIES[0];
@@ -562,8 +518,8 @@ export default function Header({ settings } = {}) {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/images/brand/allflats-logo.png" alt="AllFlats" width={495} height={128} className="h-7 sm:h-9 w-auto" />
           </Link>
-          {/* No room beside the credits on a phone, so it moves into the mobile menu below sm. */}
-          <div className="hidden sm:block"><CityPicker onDark={onDark} /></div>
+          {/* No city picker in the bar: listing pages have one in the filter strip (CitySelect),
+              and the menu has one on every page. */}
         </div>
 
         {withSearch && (

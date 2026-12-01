@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { scheduleRevalidate } = require('../services/siteCache');
 
 const PropertySchema = new mongoose.Schema({
   id: { type: String, required: true, unique: true },
@@ -90,6 +91,31 @@ PropertySchema.pre('validate', function setListingDates() {
   if (!this.createdAt) this.createdAt = new Date().toISOString();
   if (!this.listedDate) this.listedDate = this.createdAt;
 });
+
+// Any change to a listing clears the site's cached property pages (a moment later, once per burst),
+// so new, approved, edited, hidden and deleted listings show right away, whichever route wrote
+// them. Skipped when the write changed nothing.
+function changedSomething(result) {
+  if (result == null) return false; // findOneAnd* found nothing
+  if (typeof result.modifiedCount === 'number' || typeof result.deletedCount === 'number') {
+    return (result.modifiedCount || 0) + (result.deletedCount || 0) + (result.upsertedCount || 0)
+      + (result.insertedCount || 0) + (result.upsertedId ? 1 : 0) > 0;
+  }
+  return true; // a saved / returned document, or inserted rows
+}
+function onPropertyWrite(result) {
+  if (changedSomething(result)) scheduleRevalidate();
+}
+PropertySchema.post('save', () => scheduleRevalidate());
+PropertySchema.post(
+  ['updateOne', 'deleteOne'],
+  { document: false, query: true },
+  onPropertyWrite,
+);
+PropertySchema.post(['updateMany', 'deleteMany', 'findOneAndUpdate', 'findOneAndDelete', 'findOneAndReplace', 'replaceOne'], onPropertyWrite);
+PropertySchema.post('deleteOne', { document: true, query: false }, () => scheduleRevalidate());
+PropertySchema.post('insertMany', () => scheduleRevalidate());
+PropertySchema.post('bulkWrite', onPropertyWrite);
 
 PropertySchema.index({ category: 1, transactionType: 1, cityId: 1, status: 1, isApproved: 1 });
 PropertySchema.index({ category: 1, transactionType: 1, cityId: 1, areaId: 1, status: 1 });

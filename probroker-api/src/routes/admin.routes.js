@@ -87,6 +87,7 @@ router.post('/redirects/:redirectId/delete', admin.deleteRedirect);
 router.get('/ads', ads.listAds);
 router.post('/ads/save', ads.saveAd);
 router.post('/ads/upload-image', ads.uploadAdImage);
+router.post('/ads/import-image', ads.importAdImage);
 router.post('/ads/:adId/toggle', ads.toggleAd);
 router.post('/ads/:adId/delete', ads.deleteAd);
 

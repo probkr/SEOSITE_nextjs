@@ -1,12 +1,16 @@
 const crypto = require('crypto');
+const dns = require('dns').promises;
+const net = require('net');
 const { v4: uuidv4 } = require('uuid');
 const Ad = require('../models/Ad');
 
 // Kinds of page an ad can be placed on (see probroker-web/lib/ads.js).
 const PLACEMENTS = ['listing', 'landing', 'society'];
+// Where on the page (see probroker-web/lib/ads.js AD_POSITIONS).
+const POSITIONS = ['feed', 'sidebar'];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const SLUG_RE = /^[a-z0-9-]+$/;
-const PUBLIC_FIELDS = { _id: 0, id: 1, title: 1, subtitle: 1, image_url: 1, link_url: 1, cta_text: 1 };
+const PUBLIC_FIELDS = { _id: 0, id: 1, title: 1, subtitle: 1, image_url: 1, link_url: 1, cta_text: 1, positions: 1 };
 
 const nowIso = () => new Date().toISOString();
 // Start and end dates are whole days in India time.
@@ -34,8 +38,7 @@ function cleanImage(value) {
 }
 
 function cleanAd(body) {
-  const title = String(body.title || '').trim().slice(0, 100);
-  if (!title) return { error: 'Title is required' };
+  const title = String(body.title || '').trim().slice(0, 100); // optional: admin list + alt text
   const image_url = cleanImage(body.image_url);
   if (!image_url) return { error: 'Upload an image for the ad' };
   const link_url = cleanLink(body.link_url);
@@ -56,6 +59,7 @@ function cleanAd(body) {
       link_url,
       cta_text: String(body.cta_text || '').trim().slice(0, 30) || 'Know More',
       placements: [...new Set(list(body.placements).filter((p) => PLACEMENTS.includes(p)))],
+      positions: [...new Set(list(body.positions).filter((p) => POSITIONS.includes(p)))],
       cities: [...new Set(list(body.cities).filter((c) => SLUG_RE.test(c)))],
       priority,
       start_date,
@@ -137,6 +141,104 @@ exports.uploadAdImage = async (req, res) => {
   const url = cleanImage(raw);
   if (!url) return res.status(400).json({ error: 'No image link received from the upload' });
   res.json({ url });
+};
+
+// ---------- "Paste an image link": copy any web image to our own storage ----------
+// A link copied from a browser is often not the picture itself (a Google Images page), or a site
+// that blocks other sites from showing its pictures, or one that disappears later. So the server
+// downloads the picture once and uploads it to PRObroker's upload service, like a file upload.
+
+const IMAGE_UPLOAD_URL = process.env.IMAGE_UPLOAD_URL
+  || 'https://api.probroker.in/cjidnvij/ceksfbuebijn/user/uploadImages';
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
+// Google / Bing image-result pages carry the real picture link in a query parameter.
+function unwrapImageLink(raw) {
+  try {
+    const u = new URL(String(raw || '').trim());
+    for (const key of ['imgurl', 'mediaurl', 'url', 'u']) {
+      const inner = u.searchParams.get(key);
+      if (inner && /^https?:\/\//i.test(inner) && /google\.|bing\.|imgres|images/i.test(u.hostname + u.pathname)) {
+        return inner;
+      }
+    }
+    return u.toString();
+  } catch {
+    return '';
+  }
+}
+
+// Only public internet addresses: the server must never be used to reach its own network.
+function isPrivateIp(ip) {
+  if (net.isIPv4(ip)) {
+    const [a, b] = ip.split('.').map(Number);
+    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31)
+      || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
+  }
+  const v6 = ip.toLowerCase();
+  if (v6.startsWith('::ffff:')) return isPrivateIp(v6.slice(7));
+  return v6 === '::' || v6 === '::1' || v6.startsWith('fc') || v6.startsWith('fd') || v6.startsWith('fe80');
+}
+
+async function assertPublicHost(url) {
+  const { hostname, protocol } = new URL(url);
+  if (protocol !== 'https:' && protocol !== 'http:') throw Object.assign(new Error('Link must start with https://'), { expose: true });
+  const addrs = await dns.lookup(hostname, { all: true }).catch(() => []);
+  if (!addrs.length) throw Object.assign(new Error('Could not find that website. Check the link.'), { expose: true });
+  if (addrs.some((a) => isPrivateIp(a.address))) throw Object.assign(new Error('That link is not allowed'), { expose: true });
+}
+
+// Downloads the picture (following up to 3 redirects, each checked), max 10 MB.
+async function downloadImage(link) {
+  let url = link;
+  for (let hop = 0; hop < 4; hop++) {
+    await assertPublicHost(url);
+    const res = await fetch(url, {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(15000),
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; AllFlatsAdmin/1.0)', Accept: 'image/*' },
+    });
+    if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
+      url = new URL(res.headers.get('location'), url).toString();
+      continue;
+    }
+    if (!res.ok) throw Object.assign(new Error(`The website refused the picture (${res.status}). Try another link or upload the file.`), { expose: true });
+    const type = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!type.startsWith('image/')) {
+      throw Object.assign(new Error('That link is a web page, not a picture. Open the picture, right-click it and choose "Copy image address".'), { expose: true });
+    }
+    if (Number(res.headers.get('content-length')) > MAX_IMAGE_BYTES) throw Object.assign(new Error('Picture too large (max 10 MB)'), { expose: true });
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > MAX_IMAGE_BYTES) throw Object.assign(new Error('Picture too large (max 10 MB)'), { expose: true });
+    return { buf, type };
+  }
+  throw Object.assign(new Error('Too many redirects on that link'), { expose: true });
+}
+
+// POST /admin/ads/import-image { url } -> { url } (the picture's new link on our storage)
+exports.importAdImage = async (req, res) => {
+  const link = unwrapImageLink(req.body?.url);
+  if (!link) return res.status(400).json({ error: 'Paste a picture link starting with https://' });
+  try {
+    const { buf, type } = await downloadImage(link);
+    const ext = (type.split('/')[1] || 'jpg').replace('jpeg', 'jpg').replace(/[^a-z0-9]/g, '') || 'jpg';
+    const fd = new FormData();
+    fd.append('images', new Blob([buf], { type }), `ad-image.${ext}`);
+    const up = await fetch(IMAGE_UPLOAD_URL, { method: 'POST', body: fd, signal: AbortSignal.timeout(30000) });
+    const reply = await up.json().catch(() => null);
+    const data = reply?.encrypted ? decryptUploadResponse(reply.encrypted) : reply;
+    const url = cleanImage(data?.files?.[0]?.url);
+    if (!up.ok || !url) {
+      console.error('[ads] image import upload failed:', up.status, data?.error || data?.message);
+      return res.status(502).json({ error: 'Could not save the picture. Try again or upload the file.' });
+    }
+    res.json({ url });
+  } catch (e) {
+    if (e.expose) return res.status(400).json({ error: e.message });
+    if (e.name === 'TimeoutError') return res.status(400).json({ error: 'That website took too long to answer. Try another link.' });
+    console.error('[ads] image import failed:', e.message);
+    res.status(400).json({ error: 'Could not get the picture from that link. Try another link or upload the file.' });
+  }
 };
 
 // ==================== PUBLIC ====================

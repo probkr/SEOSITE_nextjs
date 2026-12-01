@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { SPIN_WIN_EVENT, clearSpinWin, readSpinWin } from '@/lib/spinWin';
 import SpinOffer from './SpinOffer';
+import PlansFaq from './PlansFaq';
 
 // /plans: the month-wise subscription plans set up in Admin > Subscription (same across India).
 // "Continue with <plan>" links to /plans/checkout?price=<id> (Review & Pay page, CheckoutClient).
@@ -171,6 +172,8 @@ export default function PlansClient({ plans }) {
         <p className="text-center text-xs text-white/40 mt-8">
           Have a coupon? Apply it at checkout. Credits are used only when you open a new owner&apos;s number. <Link href="/terms/" className="underline hover:text-white/70">Terms apply</Link>.
         </p>
+
+        <PlansFaq />
       </div>
       <SpinOffer />
     </div>

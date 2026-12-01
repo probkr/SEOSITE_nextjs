@@ -170,26 +170,81 @@ function OfferModal({ offer, basePrice, total, onClaim, onDecline }) {
   );
 }
 
-function Success({ result }) {
+const longDate = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
+
+// Shown on top of the success page as soon as the plan is active: what was bought, what was paid,
+// and when it ends. Older API replies have no price / dates, so those come from the checkout itself.
+function SuccessModal({ result, planPrice, onClose }) {
+  const price = result.price ?? planPrice;
+  const paid = result.amount ?? price;
+  const off = Math.max(0, price - paid);
+  const startAt = result.startAt || new Date().toISOString();
+  const validTill = result.validTill
+    || new Date(new Date(startAt).setMonth(new Date(startAt).getMonth() + result.months)).toISOString();
+  const daysLeft = Math.max(0, Math.ceil((new Date(validTill) - Date.now()) / 86400000));
+
+  const rows = [
+    ['Plan', result.plan],
+    ['Duration', months(result.months)],
+    ['Contacts added', result.credits],
+    ...(result.freeCredits !== undefined ? [['Total contacts in your account', result.freeCredits]] : []),
+    ['Start date', longDate(startAt)],
+    ['Expires on', `${longDate(validTill)} (${daysLeft} days left)`],
+  ];
+  const priceRows = [
+    ['Plan price', rupee(price)],
+    ...(off > 0 ? [[`Coupon${result.promoCode ? ` (${result.promoCode})` : ''}`, `−${rupee(off)}`, 'text-emerald-300']] : []),
+  ];
+
   return (
-    <div className="max-w-md mx-auto text-center rounded-2xl border border-white/10 bg-white/[0.04] p-8">
-      <div className="relative w-16 h-16 mx-auto mb-4">
-        <span className="absolute inset-0 rounded-full bg-emerald-400/30 animate-ring-out" />
-        <span className="relative w-16 h-16 rounded-full bg-emerald-500 text-white flex items-center justify-center"><Tick className="w-8 h-8" /></span>
+    <Overlay onClose={onClose} labelledBy="success-title">
+      <div className="w-full sm:w-[440px] max-h-[90vh] flex flex-col bg-[#15171f] text-white rounded-t-2xl sm:rounded-2xl border border-white/10 shadow-2xl">
+        <div className="relative px-6 pt-7 pb-5 text-center border-b border-white/10">
+          <button type="button" onClick={onClose} aria-label="Close" className="absolute top-3 right-3 w-10 h-10 rounded-lg flex items-center justify-center text-white/70 hover:text-white hover:bg-white/10"><CloseIcon /></button>
+          <div className="relative w-14 h-14 mx-auto mb-3">
+            <span className="absolute inset-0 rounded-full bg-emerald-400/30 animate-ring-out" />
+            <span className="relative w-14 h-14 rounded-full bg-emerald-500 text-white flex items-center justify-center"><Tick className="w-7 h-7" /></span>
+          </div>
+          <h2 id="success-title" className="text-xl font-extrabold text-white">{result.free ? 'Plan activated!' : 'Payment successful!'}</h2>
+          <p className="text-sm text-white/60 mt-1">Your <b className="text-white">{result.plan}</b> plan is now active.</p>
+        </div>
+
+        <div className="p-6 overflow-y-auto text-sm">
+          <dl className="space-y-2.5">
+            {rows.map(([k, v]) => (
+              <div key={k} className="flex justify-between gap-4"><dt className="text-white/60">{k}</dt><dd className="font-semibold text-right">{v}</dd></div>
+            ))}
+          </dl>
+
+          <dl className="mt-5 pt-4 border-t border-dashed border-white/15 space-y-2.5">
+            {priceRows.map(([k, v, cls]) => (
+              <div key={k} className={`flex justify-between gap-4 ${cls || 'text-white/70'}`}><dt>{k}</dt><dd>{v}</dd></div>
+            ))}
+            <div className="flex justify-between gap-4 pt-2 text-lg font-extrabold"><dt>Amount paid</dt><dd>{rupee(paid)}</dd></div>
+          </dl>
+
+          <div className="grid grid-cols-2 gap-3 mt-6">
+            <Link href="/" className="h-11 rounded-lg bg-primary hover:bg-primary-600 font-bold flex items-center justify-center">Start searching</Link>
+            <Link href="/my-contacts/" className="h-11 rounded-lg bg-white/10 hover:bg-white/20 font-bold flex items-center justify-center">My Contacts</Link>
+          </div>
+        </div>
       </div>
-      <h1 className="text-2xl font-extrabold text-white">{result.free ? 'Plan activated!' : 'Payment successful!'}</h1>
-      <p className="text-white/70 mt-2">
-        <b className="text-white">{result.plan}</b> is active for {months(result.months)}.<br />
-        <b className="text-white">{result.credits}</b> contacts added to your account.
-      </p>
-      {result.freeCredits !== undefined && (
-        <p className="inline-block mt-4 text-sm font-semibold text-emerald-300 bg-emerald-400/10 rounded-full px-4 py-1.5">You now have {result.freeCredits} contacts</p>
-      )}
-      <div className="grid grid-cols-2 gap-3 mt-7">
-        <Link href="/" className="h-11 rounded-lg bg-primary hover:bg-primary-600 font-bold flex items-center justify-center">Start searching</Link>
-        <Link href="/my-contacts/" className="h-11 rounded-lg bg-white/10 hover:bg-white/20 font-bold flex items-center justify-center">My Contacts</Link>
+    </Overlay>
+  );
+}
+
+// Between Razorpay closing after a payment and our server confirming it: can't be closed, so the
+// user doesn't leave or pay again while the plan is being activated.
+const noop = () => {};
+function ProcessingModal() {
+  return (
+    <Overlay onClose={noop} labelledBy="processing-title">
+      <div className="w-full sm:w-[380px] bg-[#15171f] text-white rounded-t-2xl sm:rounded-2xl border border-white/10 shadow-2xl px-6 py-9 text-center" aria-busy="true">
+        <span className="block w-14 h-14 mx-auto mb-4 rounded-full border-4 border-white/15 border-t-primary animate-spin" aria-hidden="true" />
+        <h2 id="processing-title" className="text-xl font-extrabold text-white">Payment is processing…</h2>
+        <p className="text-sm text-white/60 mt-2">We are confirming your payment and activating your plan. Please don&apos;t close or refresh this page.</p>
       </div>
-    </div>
+    </Overlay>
   );
 }
 
@@ -207,6 +262,7 @@ export default function CheckoutClient({ plan, price }) {
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
+  const [verifying, setVerifying] = useState(false); // "Payment is processing" popup
 
   const validTill = new Date(new Date().setMonth(new Date().getMonth() + price.duration_value))
     .toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -406,6 +462,7 @@ export default function CheckoutClient({ plan, price }) {
         theme: { color: '#EA6A1F' },
         handler: async (resp) => {
           setPaying(true);
+          setVerifying(true);
           try {
             const done = await clientFetchJson('/subscription/verify', { method: 'POST', body: JSON.stringify(resp) });
             if (done.freeCredits !== undefined) notifyCredits(done.freeCredits);
@@ -415,6 +472,7 @@ export default function CheckoutClient({ plan, price }) {
           } catch (err) {
             setError(err.message);
           } finally {
+            setVerifying(false);
             setPaying(false);
           }
         },
@@ -441,7 +499,8 @@ export default function CheckoutClient({ plan, price }) {
       <div aria-hidden="true" className="pointer-events-none absolute -top-40 -right-40 w-[520px] h-[520px] rounded-full bg-primary/15 blur-3xl" />
 
       <div className="container-px relative py-8 md:py-12 max-w-5xl">
-        {result ? <Success result={result} /> : (
+        {/* After a purchase only the details popup shows; closing it opens My Plan. */}
+        {result ? null : (
           <>
             <div className="flex items-center gap-3 mb-6 md:mb-8">
               <button type="button" onClick={goBack} aria-label="Back" className="-ml-2 w-10 h-10 rounded-lg flex items-center justify-center text-white/70 hover:text-white hover:bg-white/10">
@@ -532,6 +591,8 @@ export default function CheckoutClient({ plan, price }) {
         )}
       </div>
 
+      {verifying && <ProcessingModal />}
+      {result && <SuccessModal result={result} planPrice={price.price} onClose={() => router.replace('/my-plan/')} />}
       {couponsOpen && <CouponsModal planId={plan.id} price={price.price} onApply={applyCode} onClose={() => setCouponsOpen(false)} />}
       {spinOpen && spin && (
         <SpinModal

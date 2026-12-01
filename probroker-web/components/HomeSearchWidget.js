@@ -45,8 +45,8 @@ const TRANS_OPTIONS = [
 // Each field is a labelled cell; focus-within highlights the whole cell instead of a ring on the bare control.
 // Phones: every field is its own bordered box (Locality full width, City | Type, then BHK chips),
 // so no value is cut off. Desktop: one borderless row split by dividers.
-const fieldCls = 'flex flex-col justify-center gap-0.5 px-3 lg:px-4 py-1.5 lg:py-2.5 rounded-xl border border-gray-200 lg:border-0 hover:bg-gray-50 focus-within:bg-gray-50 focus-within:border-primary/40 transition-colors min-w-0';
-const labelCls = 'text-[10px] lg:text-[11px] font-bold uppercase tracking-wider text-gray-400 truncate';
+const fieldCls = 'flex flex-col justify-center gap-0.5 px-3 lg:px-4 py-1.5 lg:py-1.5 rounded-xl border border-gray-200 lg:border-0 hover:bg-gray-50 focus-within:bg-gray-50 focus-within:border-primary/40 transition-colors min-w-0';
+const labelCls = 'text-[10px] font-bold uppercase tracking-wider text-gray-400 truncate';
 
 // A styled replacement for <select>: the browser's own option list can't be themed.
 // `align="right"` opens the list from the field's right edge (for the right-hand column on phones).
@@ -104,7 +104,7 @@ function FieldSelect({ label, value, options, onChange, align = 'left', classNam
       >
         <span className={labelCls}>{label}</span>
         <span className="flex items-center justify-between gap-2 min-w-0">
-          <span className="truncate text-sm lg:text-[15px] font-semibold text-gray-900">{current?.label}</span>
+          <span className="truncate text-sm font-semibold text-gray-900">{current?.label}</span>
           <svg
             className={`w-4 h-4 shrink-0 transition-transform duration-200 ${open ? 'rotate-180 text-primary' : 'text-gray-400'}`}
             fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24" aria-hidden="true"
@@ -284,7 +284,7 @@ export default function HomeSearchWidget({ cities = [], areas = [], popularAreas
               role="tab"
               aria-selected={tab === t.key}
               onClick={() => setTab(t.key)}
-              className={`relative shrink-0 px-2 sm:px-3 md:px-4 py-4 text-[13px] sm:text-sm md:text-[15px] font-semibold transition-colors ${
+              className={`relative shrink-0 px-2 sm:px-3 md:px-4 py-4 lg:py-3 text-[13px] sm:text-sm md:text-[15px] lg:text-sm font-semibold transition-colors ${
                 tab === t.key ? 'text-primary' : 'text-gray-500 hover:text-gray-900'
               }`}
             >
@@ -301,7 +301,7 @@ export default function HomeSearchWidget({ cities = [], areas = [], popularAreas
               type="button"
               aria-pressed={trans === o.value}
               onClick={() => setTrans(o.value)}
-              className={`px-2.5 sm:px-4 py-1 sm:py-1.5 rounded-full transition-colors ${
+              className={`px-2.5 sm:px-4 py-1 sm:py-1.5 lg:py-1 rounded-full transition-colors ${
                 trans === o.value ? 'bg-white text-gray-900 shadow-card' : 'text-gray-500 hover:text-gray-900'
               }`}
             >
@@ -311,7 +311,7 @@ export default function HomeSearchWidget({ cities = [], areas = [], popularAreas
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="flex flex-col lg:flex-row lg:items-stretch p-2">
+      <form onSubmit={handleSubmit} className="flex flex-col lg:flex-row lg:items-stretch p-2 lg:p-1.5">
         {/* Phones: Locality full width on top, City | Type side by side, BHK chips below.
             Desktop: one row in DOM order (City, Locality, Type, BHK). */}
         <div className="grid grid-cols-2 gap-2 lg:gap-0 lg:flex lg:flex-row flex-1 min-w-0 lg:divide-x divide-gray-100">
@@ -351,7 +351,7 @@ export default function HomeSearchWidget({ cities = [], areas = [], popularAreas
                 aria-autocomplete="list"
                 placeholder="Search locality, society or landmark"
                 autoComplete="off"
-                className="w-full bg-transparent border-0 p-0 outline-none text-[15px] font-semibold text-gray-900 placeholder:text-gray-400 placeholder:font-normal"
+                className="w-full bg-transparent border-0 p-0 outline-none text-[15px] lg:text-sm font-semibold text-gray-900 placeholder:text-gray-400 placeholder:font-normal"
               />
               {picked && (
                 <button
@@ -453,9 +453,9 @@ export default function HomeSearchWidget({ cities = [], areas = [], popularAreas
 
         <button
           type="submit"
-          className="btn-primary !rounded-xl gap-2 h-11 lg:h-auto !py-0 lg:!py-3 mt-2 lg:mt-0 lg:ml-2 lg:px-8 shrink-0 text-[15px] lg:text-base"
+          className="btn-primary !rounded-xl gap-2 h-11 lg:h-auto !py-0 lg:!py-2 mt-2 lg:mt-0 lg:ml-1.5 lg:px-7 shrink-0 text-[15px] lg:text-sm"
         >
-          <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path strokeLinecap="round" d="M20 20l-3.5-3.5" /></svg>
+          <svg className="w-5 h-5 lg:w-4 lg:h-4" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path strokeLinecap="round" d="M20 20l-3.5-3.5" /></svg>
           Search
         </button>
       </form>

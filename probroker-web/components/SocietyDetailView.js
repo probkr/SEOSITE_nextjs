@@ -38,20 +38,20 @@ export default function SocietyDetailView({ citySlug, areaSlug, society, area, c
         <span>/</span>
         <span className="text-gray-700 font-medium">{society.name}</span>
       </nav>
-      <h1 className="text-2xl md:text-3xl font-bold font-heading mb-2 text-gray-900">{society.name}, {area?.name}</h1>
-      {priceRange && <p className="text-primary font-bold text-lg mb-2 font-heading">{priceRange}</p>}
-      <p className="text-gray-600 mb-6 max-w-3xl leading-relaxed">{overview}</p>
+      <h1 className="text-xl md:text-2xl font-bold font-heading mb-1.5 text-gray-900">{society.name}, {area?.name}</h1>
+      {priceRange && <p className="text-primary font-bold text-base mb-1.5 font-heading">{priceRange}</p>}
+      <p className="text-sm text-gray-600 mb-4 max-w-3xl leading-relaxed">{overview}</p>
 
-      <div className="mb-10 card p-5">
-        <h2 className="text-lg font-bold font-heading mb-3 text-gray-900">Amenities</h2>
-        <div className="flex flex-wrap gap-2">
+      <div className="mb-8 card px-4 py-3.5">
+        <h2 className="text-base font-bold font-heading mb-2 text-gray-900">Amenities</h2>
+        <div className="flex flex-wrap gap-1.5">
           {amenities.map((a) => (
-            <span key={a} className="px-3 py-1.5 bg-primary-50 text-primary-700 rounded-full text-sm font-medium">{a}</span>
+            <span key={a} className="px-2.5 py-1 bg-primary-50 text-primary-700 rounded-full text-xs font-medium">{a}</span>
           ))}
         </div>
       </div>
 
-      <h2 className="text-xl font-bold font-heading mb-4 text-gray-900">{propCount} Properties in {society.name}</h2>
+      <h2 className="text-lg font-bold font-heading mb-3 text-gray-900">{propCount} Properties in {society.name}</h2>
       {properties.length === 0 ? (
         <p className="text-gray-500 mb-8">No active listings in this society right now.</p>
       ) : (

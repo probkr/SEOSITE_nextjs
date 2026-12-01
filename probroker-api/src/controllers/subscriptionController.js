@@ -515,6 +515,13 @@ const paidReply = ({ order, freeCredits }) => ({
   months: order.months,
   credits: order.credits,
   amount: order.amount,
+  // For the "Payment successful" popup on the site: plan price, coupon, payment ID and dates.
+  price: order.price,
+  promoCode: order.promoCode || '',
+  promoPercent: order.promoPercent || 0,
+  paymentId: order.razorpayPaymentId || '',
+  orderId: order.id,
+  startAt: order.paidAt,
   validTill: order.validTill,
   freeCredits,
 });

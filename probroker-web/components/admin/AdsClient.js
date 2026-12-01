@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { clientFetchJson } from '@/lib/api';
-import { AD_EVERY, AD_PLACEMENTS, IMAGE_UPLOAD_URL } from '@/lib/ads';
+import { AD_EVERY, AD_PLACEMENTS, AD_POSITIONS, IMAGE_UPLOAD_URL } from '@/lib/ads';
 import { AdCard } from '@/components/AdSlot';
 import Badge from '@/components/admin/Badge';
 
@@ -15,6 +15,7 @@ const EMPTY = {
   cta_text: 'Know More',
   image_url: '',
   placements: AD_PLACEMENTS.map((p) => p.value),
+  position: 'feed', // one type per ad (saved as positions: [position])
   cities: [],
   priority: 0,
   start_date: '',
@@ -31,6 +32,9 @@ function adStatus(ad) {
 }
 
 const placementLabel = (v) => AD_PLACEMENTS.find((p) => p.value === v)?.label || v;
+const positionInfo = (v) => AD_POSITIONS.find((p) => p.value === v) || AD_POSITIONS[0];
+// Ads saved before types existed show in both places.
+const positionsLabel = (ad) => (ad.positions?.length ? ad.positions.map((v) => positionInfo(v).label).join(', ') : 'Both places');
 
 export default function AdsClient({ ads }) {
   const router = useRouter();
@@ -38,6 +42,7 @@ export default function AdsClient({ ads }) {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [linkText, setLinkText] = useState(''); // the "paste an image link" box
   const [busyId, setBusyId] = useState(null);
 
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
@@ -83,16 +88,34 @@ export default function AdsClient({ ads }) {
     }
   }
 
+  // Pasted picture link -> the API downloads it and returns its link on our storage.
+  async function importLink(raw) {
+    const url = String(raw || '').trim();
+    if (!url) return;
+    if (!/^https?:\/\//i.test(url)) { setError('Paste a link starting with https://'); return; }
+    setError('');
+    setUploading(true);
+    try {
+      const res = await clientFetchJson('/admin/ads/import-image', { method: 'POST', body: JSON.stringify({ url }) });
+      set({ image_url: res.url });
+      setLinkText('');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setUploading(false);
+    }
+  }
+
   async function save(e) {
     e.preventDefault();
     setError('');
-    if (!form.title.trim()) { setError('Title is required'); return; }
     if (!form.image_url) { setError('Upload an image for the ad'); return; }
     if (!form.link_url.trim()) { setError('Link is required'); return; }
     if (form.placements.length === 0) { setError('Pick at least one place to show the ad'); return; }
     setSaving(true);
     try {
-      await clientFetchJson('/admin/ads/save', { method: 'POST', body: JSON.stringify(form) });
+      const { position, ...rest } = form;
+      await clientFetchJson('/admin/ads/save', { method: 'POST', body: JSON.stringify({ ...rest, positions: [position] }) });
       setForm(EMPTY);
       router.refresh();
     } catch (err) {
@@ -108,6 +131,7 @@ export default function AdsClient({ ads }) {
       ...EMPTY,
       ...ad,
       placements: ad.placements?.length ? ad.placements : AD_PLACEMENTS.map((p) => p.value),
+      position: ad.positions?.[0] || 'feed',
       // Cities and dates no longer limit ads; saving clears any old values.
       cities: [],
       start_date: '',
@@ -138,26 +162,28 @@ export default function AdsClient({ ads }) {
           {form.id && <button type="button" onClick={() => { setForm(EMPTY); setError(''); }} className="text-xs text-gray-500 hover:underline">Cancel edit</button>}
         </div>
         <p className="text-xs text-gray-500 mb-4">
-          An ad card shows after every {AD_EVERY} property cards. With more than one live ad, each slot shows the next ad, and every visitor gets their own order.
+          Ads show only their picture. &quot;Between property cards&quot; ads show after every {AD_EVERY} property cards; &quot;Right side&quot; ads show beside the list and on property pages. With more than one live ad of a type, each spot shows the next one, and every visitor gets their own order.
         </p>
         {error && <div className="bg-red-100 text-red-800 px-3 py-2 rounded mb-3 text-sm">{error}</div>}
 
         <form onSubmit={save} className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] gap-6">
           <div className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold mb-1">Title *</label>
-                <input className={input} maxLength={100} placeholder="Shivalik Parkview – 3 BHK from ₹85 L" value={form.title} onChange={(e) => set({ title: e.target.value })} />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">Button text</label>
-                <input className={input} maxLength={30} placeholder="Know More" value={form.cta_text} onChange={(e) => set({ cta_text: e.target.value })} />
+            <div>
+              <div className="text-xs font-semibold mb-1.5">Ad type *</div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {AD_POSITIONS.map((p) => (
+                  <label key={p.value} className={`flex items-start gap-2 rounded-md border px-3 py-2 text-sm cursor-pointer ${form.position === p.value ? 'border-primary bg-primary-50' : 'border-gray-200'}`}>
+                    <input type="radio" name="ad-position" className="mt-1" checked={form.position === p.value} onChange={() => set({ position: p.value })} />
+                    <span>{p.label}<span className="block text-[11px] text-gray-400">{p.hint} · image {p.size}</span></span>
+                  </label>
+                ))}
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold mb-1">Short description</label>
-              <textarea className={input} rows={2} maxLength={200} placeholder="Possession Dec 2027 · RERA approved · Near SG Highway" value={form.subtitle} onChange={(e) => set({ subtitle: e.target.value })} />
+              <label className="block text-xs font-semibold mb-1">Ad name <span className="font-normal text-gray-400">(optional)</span></label>
+              <input className={input} maxLength={100} placeholder="Shivalik Parkview – 3 BHK" value={form.title} onChange={(e) => set({ title: e.target.value })} />
+              <p className="text-[11px] text-gray-400 mt-1">Not shown on the ad. Used for this list and as the picture&apos;s alt text for search engines.</p>
             </div>
 
             <div>
@@ -167,11 +193,28 @@ export default function AdsClient({ ads }) {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold mb-1">Image * <span className="font-normal text-gray-400">(best size 1200 × 720)</span></label>
+              <label className="block text-xs font-semibold mb-1">Image * <span className="font-normal text-gray-400">(best size {positionInfo(form.position).size}; put any text inside the picture)</span></label>
               <input type="file" accept="image/*" onChange={uploadImage} disabled={uploading} className="text-sm" />
               {uploading && <p className="text-xs text-gray-400 mt-1">Uploading…</p>}
-              <input className={`${input} mt-2`} placeholder="…or paste an image URL (https://…)" value={form.image_url} onChange={(e) => set({ image_url: e.target.value.trim() })} />
-              {form.image_url && <p className="text-[11px] text-emerald-600 mt-1">Image set. See the preview on the right.</p>}
+              {/* Any picture link from the web (even a Google Images link): the API copies the
+                  picture to our storage, so the ad never breaks if that site blocks or deletes it. */}
+              <div className="flex gap-2 mt-2">
+                <input
+                  className={input}
+                  placeholder="…or paste any image link from the web (https://…)"
+                  value={linkText}
+                  onChange={(e) => setLinkText(e.target.value)}
+                  onPaste={(e) => {
+                    const text = e.clipboardData.getData('text').trim();
+                    if (text) { e.preventDefault(); setLinkText(text); importLink(text); }
+                  }}
+                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); importLink(linkText); } }}
+                />
+                <button type="button" onClick={() => importLink(linkText)} disabled={uploading || !linkText.trim()} className="shrink-0 rounded-md border border-gray-200 px-3 text-sm font-semibold disabled:opacity-50">
+                  Use link
+                </button>
+              </div>
+              {form.image_url && !uploading && <p className="text-[11px] text-emerald-600 mt-1">Image set. See the preview on the right.</p>}
             </div>
 
             <div>
@@ -205,10 +248,10 @@ export default function AdsClient({ ads }) {
             <div className="text-xs font-semibold mb-1.5">Preview</div>
             {form.image_url ? (
               <div className="pointer-events-none">
-                <AdCard ad={{ ...form, title: form.title || 'Ad title' }} />
+                <AdCard ad={form} variant={form.position === 'sidebar' ? 'sidebar' : 'row'} />
               </div>
             ) : (
-              <div className="border-2 border-dashed border-gray-200 rounded-lg aspect-[5/3] flex items-center justify-center text-xs text-gray-400">Upload an image to see the card</div>
+              <div className={`border-2 border-dashed border-gray-200 rounded-lg ${positionInfo(form.position).aspect} flex text-center p-2`}><div className="m-auto items-center justify-center text-xs text-gray-400">Upload an image to see the ad</div></div>
             )}
           </div>
         </form>
@@ -221,6 +264,7 @@ export default function AdsClient({ ads }) {
           <thead className="bg-gray-50 text-[11px] uppercase text-gray-500">
             <tr>
               <th className="text-left px-3.5 py-2.5">Ad</th>
+              <th className="text-left px-3.5 py-2.5">Type</th>
               <th className="text-left px-3.5 py-2.5">Shows on</th>
               <th className="text-left px-3.5 py-2.5">Priority</th>
               <th className="text-left px-3.5 py-2.5">Status</th>
@@ -236,11 +280,12 @@ export default function AdsClient({ ads }) {
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={ad.image_url} alt="" className="w-20 h-12 object-cover rounded border border-gray-100 shrink-0" />
                     <div className="min-w-0">
-                      <div className="font-semibold text-gray-900 truncate max-w-[260px]">{ad.title}</div>
+                      <div className="font-semibold text-gray-900 truncate max-w-[260px]">{ad.title || <span className="text-gray-400 font-normal">No name</span>}</div>
                       <a href={ad.link_url} target="_blank" rel="noopener noreferrer" className="text-xs text-gray-400 hover:underline truncate block max-w-[260px]">{ad.link_url}</a>
                     </div>
                   </div>
                 </td>
+                <td className="px-3.5 py-2.5 text-xs text-gray-600 whitespace-nowrap">{positionsLabel(ad)}</td>
                 <td className="px-3.5 py-2.5 text-xs text-gray-600">
                   <div>{ad.placements?.length ? ad.placements.map(placementLabel).join(', ') : 'All pages'}</div>
                 </td>
@@ -252,7 +297,7 @@ export default function AdsClient({ ads }) {
                   <button disabled={busyId === ad.id} onClick={() => act(ad.id, 'toggle')} className={`text-xs rounded px-2.5 py-1.5 mr-1 ${ad.is_active ? 'border border-gray-200' : 'bg-btn hover:bg-btn-hover text-white'}`}>
                     {ad.is_active ? 'Disable' : 'Enable'}
                   </button>
-                  <button disabled={busyId === ad.id} onClick={() => act(ad.id, 'delete', `Delete the ad "${ad.title}"?`)} className="bg-red-500 text-white text-xs rounded px-2.5 py-1.5">✕</button>
+                  <button disabled={busyId === ad.id} onClick={() => act(ad.id, 'delete', ad.title ? `Delete the ad "${ad.title}"?` : 'Delete this ad?')} className="bg-red-500 text-white text-xs rounded px-2.5 py-1.5">✕</button>
                 </td>
               </tr>
             ))}

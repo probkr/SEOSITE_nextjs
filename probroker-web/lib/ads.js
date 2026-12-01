@@ -14,6 +14,13 @@ export const AD_PLACEMENTS = [
   { value: 'society', label: 'Society pages', hint: 'A society’s own page' },
 ];
 
+// Where on the page an ad shows; each needs its own image shape. Must match POSITIONS in
+// probroker-api adsController.js. An ad saved with none shows in both.
+export const AD_POSITIONS = [
+  { value: 'feed', label: 'Between property cards', hint: 'Wide banner in the list of properties', size: '1600 × 400', aspect: 'aspect-[4/1]' },
+  { value: 'sidebar', label: 'Right side', hint: 'Square picture beside the list and on property pages', size: '800 × 800', aspect: 'aspect-square' },
+];
+
 /**
  * Slot number of the ad that goes after the card at `index`, or -1 for none. No ad after the
  * last card, so a short list never ends on an ad.
