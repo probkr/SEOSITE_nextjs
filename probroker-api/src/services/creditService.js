@@ -2,7 +2,7 @@ const PaidUser = require('../models/PaidUser');
 const UserByContact = require('../models/UserByContact');
 const Subscription = require('../models/Subscription');
 
-const FREE_CREDITS = 10;
+const FREE_CREDITS = 3; // free coins for a new number (once per phone)
 
 // False for listings that can't be contacted, so nobody spends a credit on them: bulk imports
 // store '0000000000' when a row has no number, and sold/unapproved listings keep theirs.

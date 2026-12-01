@@ -69,7 +69,7 @@ export default function InquiryForm({ propertyId, propertyTitle, contactName, ha
           <a href="/plans/" className="inline-block text-sm font-semibold text-primary hover:underline mt-1">See plans for more contacts →</a>
         )}
         {showContact && user === null && (
-          <p className="text-xs text-gray-500 mt-2">Log in to view this number. New accounts get 10 free coins.</p>
+          <p className="text-xs text-gray-500 mt-2">Log in to view this number. New accounts get 3 free coins.</p>
         )}
         {showContact && user && user.freeCredits !== undefined && (
           <p className="text-xs text-gray-500 mt-2">

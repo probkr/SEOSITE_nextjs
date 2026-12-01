@@ -278,7 +278,7 @@ export default function QuickAuthForm({ initialMode = 'login', onSuccess }) {
       </form>
 
       <p className="mt-3 text-center text-xs text-gray-400 leading-relaxed">
-        New accounts get 10 free coins.
+        New accounts get 3 free coins.
       </p>
     </div>
   );

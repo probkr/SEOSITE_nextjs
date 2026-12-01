@@ -35,7 +35,7 @@ function PopupBody({ contact, propertyTitle, href }) {
         <div className="flex flex-col items-center text-center mb-4">
           <span className="w-12 h-12 rounded-full bg-primary-50 text-primary flex items-center justify-center mb-2"><PhoneIcon /></span>
           <p className="text-sm text-gray-600">Log in with your mobile number to see this number.</p>
-          <p className="text-xs text-gray-400 mt-0.5">New accounts get 10 free coins.</p>
+          <p className="text-xs text-gray-400 mt-0.5">New accounts get 3 free coins.</p>
         </div>
         <div className="grid grid-cols-2 gap-2">
           <button type="button" onClick={() => setAuthMode('login')} className="btn-primary !py-2.5 text-sm">Log in</button>
