@@ -911,9 +911,9 @@ export default function PostPropertyForm({ stats, areasByCity = {} }) {
             <div className="absolute inset-0 opacity-[0.35] [background-image:radial-gradient(theme(colors.primary.300)_1px,transparent_1px)] [background-size:22px_22px] [mask-image:linear-gradient(to_bottom,black,transparent_70%)]" />
           </div>
 
-          <div className="container-px relative grid items-center gap-10 py-10 lg:grid-cols-[1.05fr_1fr] lg:gap-14 lg:py-16">
-            {/* Left: pitch */}
-            <div className="motion-safe:animate-fade-up">
+          <div className="container-px relative grid items-center gap-8 py-5 sm:py-10 lg:grid-cols-[1.05fr_1fr] lg:gap-14 lg:py-16">
+            {/* Left: pitch. Phones show it below the form, so posting starts on the first screen. */}
+            <div className="order-2 lg:order-1 motion-safe:animate-fade-up">
               <span className="inline-flex items-center gap-2 rounded-full border border-primary-200 bg-white/80 px-3 py-1.5 text-xs font-bold text-primary shadow-sm backdrop-blur">
                 <span className="relative flex h-2 w-2">
                   <span className="absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75 motion-safe:animate-ping" />
@@ -945,7 +945,7 @@ export default function PostPropertyForm({ stats, areasByCity = {} }) {
             </div>
 
             {/* Right: start card */}
-            <div ref={startCardRef} className="motion-safe:animate-fade-up" style={{ animationDelay: '120ms' }}>
+            <div ref={startCardRef} className="order-1 lg:order-2 motion-safe:animate-fade-up" style={{ animationDelay: '120ms' }}>
               {/* Compact card: smaller padding, toggles, chips and button, so it fits on one screen. */}
               <form onSubmit={startPosting} className="relative overflow-hidden rounded-2xl border border-gray-100 bg-white p-4 shadow-[0_20px_60px_-15px_theme(colors.primary.700/25%)] sm:p-5">
                 <div aria-hidden="true" className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-primary-700 via-primary-400 to-accent" />
@@ -979,19 +979,8 @@ export default function PostPropertyForm({ stats, areasByCity = {} }) {
                     <ChipGroup compact label="City" options={CITIES.map((c) => ({ value: c.slug, label: c.name, icon: 'pin' }))} value={form.city} onChange={(v) => set('city', v)} withIcons />
                   </div>
 
-                  {loggedIn ? (
-                    <div className="flex items-center gap-3 rounded-xl border border-green-200 bg-green-50 px-3 py-2">
-                      <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-sm font-bold text-white">
-                        {(user.name || 'U').trim().charAt(0).toUpperCase()}
-                      </span>
-                      <div className="min-w-0 text-sm">
-                        <div className="font-semibold text-gray-900 truncate">Posting as {user.name && user.name !== 'User' ? user.name : `+91 ${phone10(user.phone)}`}</div>
-                        <div className="flex items-center gap-1 text-xs font-semibold text-green-700">
-                          <Icon name="shield" className="w-3.5 h-3.5" strokeWidth={2.2} /> +91 {phone10(user.phone)} verified
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
+                  {/* Logged-in users skip the phone step; no "Posting as" tag is shown. */}
+                  {!loggedIn && (
                     <Field compact label="Your mobile number" htmlFor="pp-start-phone" error={errors.startPhone} hint="We'll send a one-time code to verify it.">
                       <AddonInput
                         id="pp-start-phone"

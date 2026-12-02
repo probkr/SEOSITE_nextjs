@@ -40,12 +40,17 @@ router.post('/admin/login/verify', wrap(auth.adminVerifyOtp));
 router.get('/admin/me', requireAdmin, auth.adminMe);
 router.post('/admin/logout', auth.adminLogout);
 
-router.get('/my-properties', auth.myProperties);
+router.get('/my-properties', wrap(auth.myProperties));
+router.get('/my-properties/:propertyId', wrap(auth.getMyProperty));
 router.get('/my-inquiries', auth.myInquiries);
-router.get('/my-requirements', auth.myRequirements);
-router.post('/my-properties/:propertyId/status', auth.updateMyPropertyStatus);
-router.post('/my-properties/:propertyId/delete', auth.deleteMyProperty);
-router.post('/my-properties/:propertyId/edit', auth.editMyProperty);
+router.get('/my-requirements', wrap(auth.myRequirements));
+router.post('/my-requirements/:id/edit', wrap(auth.editMyRequirement));
+router.post('/my-requirements/:id/delete', wrap(auth.deleteMyRequirement));
+router.post('/my-properties/:propertyId/status', wrap(auth.updateMyPropertyStatus));
+router.post('/my-properties/:propertyId/delete', wrap(auth.deleteMyProperty));
+router.post('/my-properties/:propertyId/edit', wrap(auth.editMyProperty));
+router.post('/my-properties/:propertyId/photos', upload.array('images', 10), wrap(auth.addMyPropertyPhotos));
+router.post('/my-properties/:propertyId/photos/remove', wrap(auth.removeMyPropertyPhoto));
 
 router.post('/save-partial-property', auth.savePartialProperty);
 router.post('/upload-property-photo', upload.single('file'), auth.uploadPropertyPhoto);

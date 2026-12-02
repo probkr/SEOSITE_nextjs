@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const pub = require('../controllers/publicController');
+const auth = require('../controllers/authController');
 const ads = require('../controllers/adsController');
 const subs = require('../controllers/subscriptionController');
 
@@ -30,7 +31,8 @@ router.get('/properties', pub.listProperties);
 router.get('/properties/:slug', pub.getPropertyBySlug);
 router.post('/properties/saved', pub.savedProperties);
 router.post('/properties', pub.createProperty);
-router.patch('/properties/:id', pub.updateProperty);
+// Owner edits go through the same field whitelist as POST /my-properties/:propertyId/edit.
+router.patch('/properties/:id', (req, res, next) => Promise.resolve(auth.editMyProperty(req, res)).catch(next));
 router.delete('/properties/:id', pub.deleteProperty);
 
 router.post('/inquiries', pub.createInquiry);

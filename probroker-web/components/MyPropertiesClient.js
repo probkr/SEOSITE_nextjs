@@ -1,75 +1,121 @@
 'use client';
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { postJson } from '@/lib/api';
-import { API_URL as CFG_API_URL } from '@/lib/config';
+import { useRouter } from 'next/navigation';
+import { clientFetch } from '@/lib/api';
+import OwnerPropertyCard from './OwnerPropertyCard';
+import EditPropertyModal from './EditPropertyModal';
+
+// The logged-in session already proves the phone number, so this page never asks for an OTP:
+// guests are sent to the normal login page and come back here afterwards.
+const LOGIN_HREF = '/auth/login/?next=%2Fmy-properties%2F';
+const GRID = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4';
 
 export default function MyPropertiesClient() {
-  const [phone, setPhone] = useState('');
-  const [otp, setOtp] = useState('');
-  const [step, setStep] = useState('otp');
-  const [listings, setListings] = useState([]);
-  const [error, setError] = useState('');
+  const router = useRouter();
+  const [state, setState] = useState({ status: 'loading', properties: [], pending: [] });
+  const [editing, setEditing] = useState(null); // { property, isPending }
+  const alive = useRef(true);
 
-  async function sendOtp(e) {
-    e.preventDefault();
-    const res = await postJson('/otp/send', { phone });
-    if (res.ok) setStep('verify');
-    else setError('Could not send OTP, try again.');
-  }
-
-  async function verifyOtp(e) {
-    e.preventDefault();
-    const res = await postJson('/otp/verify', { phone, otp });
-    if (!res.ok) { setError('Invalid OTP'); return; }
+  // quiet: refresh after a save without flashing the loading skeleton.
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setState((s) => ({ ...s, status: 'loading' }));
     try {
-      const r = await fetch(`${CFG_API_URL}/properties?contactPhone=${phone}`, { cache: 'no-store' });
-      const data = await r.json();
-      setListings(data?.data || []);
+      const res = await clientFetch('/my-properties', { cache: 'no-store' });
+      if (res.status === 401) {
+        router.replace(LOGIN_HREF);
+        return;
+      }
+      const body = await res.json().catch(() => null);
+      if (!res.ok || !body) throw new Error();
+      if (alive.current) setState({ status: 'ready', properties: body.properties || [], pending: body.pending || [] });
     } catch {
-      setListings([]);
+      if (alive.current && !quiet) setState({ status: 'error', properties: [], pending: [] });
     }
-    setStep('list');
-  }
+  }, [router]);
 
-  if (step === 'otp') {
+  useEffect(() => {
+    alive.current = true;
+    load();
+    return () => { alive.current = false; };
+  }, [load]);
+
+  const openEditor = useCallback((property, isPending) => setEditing({ property, isPending }), []);
+  const closeEditor = useCallback(() => setEditing(null), []);
+  const handleSaved = useCallback(() => {
+    load(true);
+    setTimeout(() => { if (alive.current) setEditing(null); }, 700);
+  }, [load]);
+  // Photos save on their own as each upload finishes, so the cards behind the popup follow along.
+  const refreshQuietly = useCallback(() => { load(true); }, [load]);
+  const handleAuthExpired = useCallback(() => router.replace(LOGIN_HREF), [router]);
+
+  if (state.status === 'loading') {
     return (
-      <form onSubmit={sendOtp} className="card p-6 max-w-md">
-        <h2 className="font-bold text-lg mb-4">Log in to view your properties</h2>
-        <input required type="tel" pattern="[0-9]{10}" placeholder="10-digit mobile number"
-          className="w-full border-2 border-gray-200 rounded-lg px-3.5 py-2.5 focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all mb-4" value={phone} onChange={(e) => setPhone(e.target.value)} />
-        <button className="btn-primary w-full">Send OTP</button>
-        {error && <p className="text-red-600 text-sm mt-2">{error}</p>}
-      </form>
+      <div className={GRID} aria-hidden="true">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="bg-white border border-gray-100 rounded-2xl overflow-hidden">
+            <div className="aspect-[5/3] bg-gray-100 animate-pulse" />
+            <div className="p-4 space-y-3">
+              <div className="h-5 w-1/3 bg-gray-100 rounded animate-pulse" />
+              <div className="h-4 w-3/4 bg-gray-100 rounded animate-pulse" />
+              <div className="h-10 bg-gray-100 rounded-lg animate-pulse" />
+            </div>
+          </div>
+        ))}
+      </div>
     );
   }
 
-  if (step === 'verify') {
+  if (state.status === 'error') {
     return (
-      <form onSubmit={verifyOtp} className="card p-6 max-w-md">
-        <h2 className="font-bold text-lg mb-4">Enter OTP</h2>
-        <input required placeholder="6-digit OTP" className="w-full border-2 border-gray-200 rounded-lg px-3.5 py-2.5 focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all mb-4"
-          value={otp} onChange={(e) => setOtp(e.target.value)} />
-        <button className="btn-primary w-full">Verify</button>
-        {error && <p className="text-red-600 text-sm mt-2">{error}</p>}
-      </form>
+      <div className="bg-white border border-gray-200/80 rounded-2xl p-8 text-center">
+        <p className="text-gray-700 font-semibold">We couldn’t load your properties.</p>
+        <button type="button" onClick={() => window.location.reload()} className="btn-outline mt-4 !py-2">Try again</button>
+      </div>
+    );
+  }
+
+  const { properties, pending } = state;
+  if (properties.length === 0 && pending.length === 0) {
+    return (
+      <div className="bg-white border border-dashed border-gray-300 rounded-2xl px-6 py-12 text-center">
+        <h2 className="text-lg font-bold">No properties yet</h2>
+        <p className="mt-1 text-sm text-gray-500 max-w-sm mx-auto">
+          Properties listed with your mobile number will show up here.
+        </p>
+        <Link href="/post-property/" className="btn-primary mt-5 !py-2.5">Post Property FREE</Link>
+      </div>
     );
   }
 
   return (
-    <div>
-      {listings.length === 0 ? (
-        <p className="text-gray-500">No properties found for this phone number.</p>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {listings.map((p) => (
-            <div key={p.propertyId} className="card p-4">
-              <div className="font-semibold">{p.premiseName || p.propertyType}</div>
-              <div className="text-sm text-gray-500 mb-2">{p.status}</div>
-              <Link href={`/edit-property/${p.propertyId}/`} className="text-primary text-sm font-medium">Edit</Link>
-            </div>
-          ))}
-        </div>
+    <div className="space-y-8">
+      {properties.length > 0 && (
+        <section>
+          <h2 className="font-bold text-lg mb-3">Your listings ({properties.length})</h2>
+          <div className={GRID}>
+            {properties.map((p) => <OwnerPropertyCard key={p.propertyId} p={p} onUpdate={openEditor} />)}
+          </div>
+        </section>
+      )}
+      {pending.length > 0 && (
+        <section>
+          <h2 className="font-bold text-lg mb-3">Under review ({pending.length})</h2>
+          <div className={GRID}>
+            {pending.map((p) => <OwnerPropertyCard key={p.propertyId || p.id} p={p} isPending onUpdate={openEditor} />)}
+          </div>
+        </section>
+      )}
+      {editing && (
+        <EditPropertyModal
+          property={editing.property}
+          isPending={editing.isPending}
+          onClose={closeEditor}
+          onSaved={handleSaved}
+          onPhotosChange={refreshQuietly}
+          onAuthExpired={handleAuthExpired}
+        />
       )}
     </div>
   );

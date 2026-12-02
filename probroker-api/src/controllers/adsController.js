@@ -215,6 +215,24 @@ async function downloadImage(link) {
   throw Object.assign(new Error('Too many redirects on that link'), { expose: true });
 }
 
+// Sends one picture from this server to PRObroker's upload service and returns its S3 link.
+// Server-to-server, so the service's CORS list (which doesn't include this site) never applies.
+async function uploadToImageService(buf, type, name) {
+  const fd = new FormData();
+  fd.append('images', new Blob([buf], { type }), name);
+  const up = await fetch(IMAGE_UPLOAD_URL, { method: 'POST', body: fd, signal: AbortSignal.timeout(30000) });
+  const reply = await up.json().catch(() => null);
+  const data = reply?.encrypted ? decryptUploadResponse(reply.encrypted) : reply;
+  const url = cleanImage(data?.files?.[0]?.url);
+  if (!up.ok || !url) {
+    const err = new Error(`upload service ${up.status}: ${data?.error || data?.message || 'no image link'}`);
+    err.uploadFailed = true;
+    throw err;
+  }
+  return url;
+}
+exports.uploadToImageService = uploadToImageService;
+
 // POST /admin/ads/import-image { url } -> { url } (the picture's new link on our storage)
 exports.importAdImage = async (req, res) => {
   const link = unwrapImageLink(req.body?.url);
@@ -222,14 +240,12 @@ exports.importAdImage = async (req, res) => {
   try {
     const { buf, type } = await downloadImage(link);
     const ext = (type.split('/')[1] || 'jpg').replace('jpeg', 'jpg').replace(/[^a-z0-9]/g, '') || 'jpg';
-    const fd = new FormData();
-    fd.append('images', new Blob([buf], { type }), `ad-image.${ext}`);
-    const up = await fetch(IMAGE_UPLOAD_URL, { method: 'POST', body: fd, signal: AbortSignal.timeout(30000) });
-    const reply = await up.json().catch(() => null);
-    const data = reply?.encrypted ? decryptUploadResponse(reply.encrypted) : reply;
-    const url = cleanImage(data?.files?.[0]?.url);
-    if (!up.ok || !url) {
-      console.error('[ads] image import upload failed:', up.status, data?.error || data?.message);
+    let url;
+    try {
+      url = await uploadToImageService(buf, type, `ad-image.${ext}`);
+    } catch (upErr) {
+      if (!upErr.uploadFailed) throw upErr;
+      console.error('[ads] image import upload failed:', upErr.message);
       return res.status(502).json({ error: 'Could not save the picture. Try again or upload the file.' });
     }
     res.json({ url });

@@ -734,11 +734,12 @@ exports.createProperty = async (req, res) => {
         } catch (_) { /* ignore malformed photoUrls */ }
       }
       if (!photoUrls.length && req.files && req.files.length) {
-        const { uploadImageToR2 } = require('../services/r2Storage');
+        // Stored through PRObroker's upload service (api.probroker.in), server to server.
+        const { uploadToImageService } = require('./adsController');
         for (const file of req.files) {
+          if (!String(file.mimetype || '').startsWith('image/') || file.mimetype === 'image/svg+xml') continue;
           try {
-            const result = await uploadImageToR2(file.buffer, file.originalname);
-            if (result.success) photoUrls.push(result.url);
+            photoUrls.push(await uploadToImageService(file.buffer, file.mimetype, file.originalname || 'photo.jpg'));
           } catch (pe) {
             console.error(`Photo upload error for ${file.originalname}:`, pe);
           }

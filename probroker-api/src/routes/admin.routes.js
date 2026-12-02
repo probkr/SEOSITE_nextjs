@@ -20,6 +20,7 @@ router.post('/listings/:propertyId/status', admin.updateListingStatus);
 router.post('/listings/:propertyId/verify', admin.setListingVerified);
 router.post('/listings/:propertyId/delete', admin.deleteListing);
 router.get('/listings/:propertyId/edit', admin.getListingForEdit);
+router.get('/listing-options', admin.getListingOptions);
 router.post('/listings/:propertyId/edit', admin.saveListingEdit);
 router.post('/listings/:propertyId/upload-image', upload.single('file'), admin.uploadListingImage);
 

@@ -1,13 +1,47 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { clientFetch, clientFetchJson, API_URL } from '@/lib/api';
+import { useState } from 'react';
+import { clientFetch, clientFetchJson } from '@/lib/api';
 
-const PROPERTY_TYPES = ['flat', 'villa', 'bungalow', 'penthouse', 'plot', 'office', 'shop', 'showroom', 'warehouse', 'godown'];
+// Admin property editor. Used inside the right-side panel on /admin/listings (PropertyEditDrawer)
+// and on the stand-alone /admin/listings/<id>/edit page. Area and society lists hold only the
+// current city's areas and the current area's societies; they reload when city/area change.
 
-export default function PropertyEditForm({ property, cities, areas, societies }) {
-  const router = useRouter();
+const PROPERTY_TYPES = ['flat', 'villa', 'bungalow', 'tenement', 'penthouse', 'plot', 'office', 'shop', 'showroom', 'warehouse', 'godown'];
+const FURNISHING = [
+  ['unfurnished', 'Unfurnished'],
+  ['kitchen-fix', 'Kitchen fixed'],
+  ['semi-furnished', 'Semi furnished'],
+  ['furnished', 'Furnished'],
+  ['fully-furnished', 'Fully furnished'],
+];
+const INPUT = 'w-full border border-gray-200 rounded-md px-2.5 py-2 text-sm bg-white focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none';
+const LABEL = 'block text-[11px] font-semibold uppercase tracking-wide text-gray-500 mb-1';
+
+const val = (v) => (v === null || v === undefined ? '' : v);
+
+function Section({ title, children, aside }) {
+  return (
+    <section className="bg-white rounded-xl border border-gray-200">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100">
+        <h3 className="text-sm font-bold text-gray-900">{title}</h3>
+        {aside}
+      </div>
+      <div className="p-4">{children}</div>
+    </section>
+  );
+}
+
+function Field({ label, children, className = '' }) {
+  return (
+    <div className={className}>
+      <label className={LABEL}>{label}</label>
+      {children}
+    </div>
+  );
+}
+
+export default function PropertyEditForm({ property, cities = [], areas: initialAreas = [], societies: initialSocieties = [], onSaved, footerClassName = '' }) {
   const [form, setForm] = useState({
     cityId: property.cityId || '',
     areaId: property.areaId || '',
@@ -17,87 +51,99 @@ export default function PropertyEditForm({ property, cities, areas, societies })
     propertyType: property.propertyType || 'flat',
     transactionType: property.transactionType || 'buy',
     bhk: property.bhk ?? 0,
-    price: property.price ?? '',
-    sqft: property.sqft ?? '',
+    price: val(property.price),
+    sqft: val(property.sqft),
     furnishing: property.furnishing || 'unfurnished',
-    floorNumber: property.floorNumber ?? '',
-    totalFloors: property.totalFloors ?? '',
+    floorNumber: val(property.floorNumber),
+    totalFloors: val(property.totalFloors),
     description: property.description || property.aiDescription || '',
     contactName: property.contactName || '',
     contactPhone: property.contactPhone || '',
     status: property.status || 'active',
-    isApproved: property.isApproved ? 'true' : 'false',
+    isApproved: property.isApproved !== false ? 'true' : 'false',
     isVerified: property.isVerified ? 'true' : 'false',
-    custom_schema: property.custom_schema || ''
+    custom_schema: property.custom_schema || '',
   });
+  const [areas, setAreas] = useState(initialAreas);
+  const [societies, setSocieties] = useState(initialSocieties);
   const [images, setImages] = useState(
     property.images && property.images.length
       ? property.images
-      : (property.photos || []).map((url, i) => ({ url, alt_text: '', title: '', caption: '', order_index: i, is_primary: i === 0 }))
+      : (property.photos || []).filter(Boolean).map((url, i) => ({ url, alt_text: '', title: '', caption: '', order_index: i, is_primary: i === 0 })),
   );
-  const [uploading, setUploading] = useState(false);
   const [uploadStatus, setUploadStatus] = useState('');
+  const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState(null);
   const [schemaError, setSchemaError] = useState('');
 
-  const filteredAreas = useMemo(() => areas.filter((a) => !form.cityId || a.cityId === form.cityId), [areas, form.cityId]);
-  const filteredSocieties = useMemo(() => societies.filter((s) => !form.areaId || s.areaId === form.areaId), [societies, form.areaId]);
+  const setField = (name, value) => setForm((f) => ({ ...f, [name]: value }));
 
-  function setField(name, value) {
-    setForm((f) => ({ ...f, [name]: value }));
+  async function loadOptions(cityId, areaId) {
+    try {
+      const qs = new URLSearchParams({ cityId: cityId || '', areaId: areaId || '' }).toString();
+      const data = await clientFetchJson(`/admin/listing-options?${qs}`);
+      setAreas(data.areas || []);
+      setSocieties(data.societies || []);
+    } catch {
+      setMessage({ type: 'error', text: 'Could not load areas / societies for that city.' });
+    }
+  }
+
+  function changeCity(cityId) {
+    setForm((f) => ({ ...f, cityId, areaId: '', societyId: '' }));
+    setSocieties([]);
+    loadOptions(cityId, '');
+  }
+
+  function changeArea(areaId) {
+    setForm((f) => ({ ...f, areaId, societyId: '' }));
+    loadOptions(form.cityId, areaId);
   }
 
   async function handleImageFiles(files) {
+    const list = Array.from(files);
     setUploading(true);
     let done = 0;
-    for (const file of Array.from(files)) {
-      setUploadStatus(`Uploading ${done + 1}/${files.length}…`);
+    for (const [i, file] of list.entries()) {
+      setUploadStatus(`Uploading ${i + 1}/${list.length}…`);
       const fd = new FormData();
       fd.append('file', file);
       try {
         const res = await clientFetch(`/admin/listings/${property.propertyId}/upload-image`, { method: 'POST', body: fd });
-        const data = await res.json();
-        if (data.success) {
-          setImages((imgs) => [
-            ...imgs,
-            { url: data.url, alt_text: data.alt_text || '', title: '', caption: '', order_index: imgs.length, is_primary: imgs.length === 0 }
-          ]);
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.url) {
+          setImages((imgs) => [...imgs, { url: data.url, alt_text: data.alt_text || '', title: '', caption: '', order_index: imgs.length, is_primary: imgs.length === 0 }]);
           done++;
         }
       } catch (e) {
         console.error('Upload error', e);
       }
     }
-    setUploadStatus(`${done}/${files.length} uploaded successfully`);
+    setUploadStatus(done === list.length ? `${done} uploaded — click Save to keep them` : `${done}/${list.length} uploaded. Some failed, try again.`);
     setUploading(false);
-    setTimeout(() => setUploadStatus(''), 2000);
   }
 
-  function updateImage(idx, patch) {
-    setImages((imgs) => imgs.map((img, i) => (i === idx ? { ...img, ...patch } : img)));
-  }
-  function setPrimary(idx) {
-    setImages((imgs) => imgs.map((img, i) => ({ ...img, is_primary: i === idx })));
-  }
+  const updateImage = (idx, patch) => setImages((imgs) => imgs.map((img, i) => (i === idx ? { ...img, ...patch } : img)));
+  const setPrimary = (idx) => setImages((imgs) => imgs.map((img, i) => ({ ...img, is_primary: i === idx })));
   function moveImage(idx, dir) {
     setImages((imgs) => {
-      const next = [...imgs];
       const j = idx + dir;
-      if (j < 0 || j >= next.length) return imgs;
+      if (j < 0 || j >= imgs.length) return imgs;
+      const next = [...imgs];
       [next[idx], next[j]] = [next[j], next[idx]];
       return next.map((img, i) => ({ ...img, order_index: i }));
     });
   }
   function removeImage(idx) {
-    if (!confirm('Delete this image?')) return;
+    if (!confirm('Remove this image?')) return;
     setImages((imgs) => imgs.filter((_, i) => i !== idx));
   }
 
   async function handleSubmit(e) {
     e.preventDefault();
     setMessage(null);
-    if (form.custom_schema && form.custom_schema.trim()) {
+    if (form.custom_schema.trim()) {
       try {
         JSON.parse(form.custom_schema.trim());
         setSchemaError('');
@@ -106,14 +152,15 @@ export default function PropertyEditForm({ property, cities, areas, societies })
         return;
       }
     }
+    if (!form.cityId || !form.areaId) {
+      setMessage({ type: 'error', text: 'Choose a city and an area.' });
+      return;
+    }
     setSaving(true);
     try {
-      // Property field data is saved independently of photo uploads (which already
-      // happened per-file above) — mirrors the old admin's "save-first-then-photos"
-      // resilience: losing the image metadata PATCH never loses the core listing.
       await clientFetchJson(`/admin/listings/${property.propertyId}/edit`, {
         method: 'POST',
-        body: JSON.stringify({
+        body: {
           ...form,
           bhk: form.category === 'commercial' ? null : Number(form.bhk) || null,
           price: Number(form.price) || 0,
@@ -122,11 +169,12 @@ export default function PropertyEditForm({ property, cities, areas, societies })
           totalFloors: form.totalFloors === '' ? null : Number(form.totalFloors),
           isApproved: form.isApproved === 'true',
           isVerified: form.isVerified === 'true',
-          images
-        })
+          images,
+        },
       });
-      setMessage({ type: 'success', text: 'Property saved successfully' });
-      router.refresh();
+      // (clientFetch already asks the site to drop its cached listing pages after /admin/listings writes.)
+      setMessage({ type: 'success', text: 'Property saved.' });
+      onSaved?.();
     } catch (err) {
       setMessage({ type: 'error', text: 'Save failed: ' + err.message });
     } finally {
@@ -135,207 +183,173 @@ export default function PropertyEditForm({ property, cities, areas, societies })
   }
 
   return (
-    <form onSubmit={handleSubmit}>
-      {message && (
-        <div className={`px-4 py-2.5 rounded-lg mb-4 text-sm ${message.type === 'success' ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}`}>
-          {message.text}
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <Section title="Location">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <Field label="City *">
+            <select className={INPUT} value={form.cityId} onChange={(e) => changeCity(e.target.value)}>
+              <option value="">Select city</option>
+              {cities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Area *">
+            <select className={INPUT} value={form.areaId} onChange={(e) => changeArea(e.target.value)} disabled={!form.cityId}>
+              <option value="">Select area</option>
+              {areas.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Society">
+            <select className={INPUT} value={form.societyId} onChange={(e) => setField('societyId', e.target.value)} disabled={!form.areaId}>
+              <option value="">None</option>
+              {societies.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Premise / society name" className="sm:col-span-3">
+            <input className={INPUT} value={form.premiseName} onChange={(e) => setField('premiseName', e.target.value)} />
+          </Field>
         </div>
-      )}
-      <div className="grid grid-cols-1 lg:grid-cols-[3fr_2fr] gap-6">
-        <div className="bg-white rounded-lg shadow">
-          <div className="px-5 py-4 border-b border-gray-200 font-bold text-gray-900">Property Details</div>
-          <div className="p-5">
-            <div className="grid grid-cols-3 gap-3 mb-4">
-              <div>
-                <label className="block text-xs font-semibold mb-1">City *</label>
-                <select className="w-full border border-gray-200 rounded-md px-2.5 py-2 text-sm" value={form.cityId} onChange={(e) => { setField('cityId', e.target.value); setField('areaId', ''); setField('societyId', ''); }}>
-                  <option value="">Select City</option>
-                  {cities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">Area *</label>
-                <select className="w-full border border-gray-200 rounded-md px-2.5 py-2 text-sm" value={form.areaId} onChange={(e) => { setField('areaId', e.target.value); setField('societyId', ''); }}>
-                  <option value="">Select Area</option>
-                  {filteredAreas.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">Society</label>
-                <select className="w-full border border-gray-200 rounded-md px-2.5 py-2 text-sm" value={form.societyId} onChange={(e) => setField('societyId', e.target.value)}>
-                  <option value="">None</option>
-                  {filteredSocieties.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                </select>
-              </div>
-            </div>
+      </Section>
 
-            <div className="mb-4">
-              <label className="block text-xs font-semibold mb-1">Premise / Society Name</label>
-              <input className="w-full border border-gray-200 rounded-md px-2.5 py-2 text-sm" value={form.premiseName} onChange={(e) => setField('premiseName', e.target.value)} />
-            </div>
+      <Section title="Property details">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          <Field label="Category *">
+            <select className={INPUT} value={form.category} onChange={(e) => setField('category', e.target.value)}>
+              <option value="residential">Residential</option>
+              <option value="commercial">Commercial</option>
+            </select>
+          </Field>
+          <Field label="Property type *">
+            <select className={INPUT} value={form.propertyType} onChange={(e) => setField('propertyType', e.target.value)}>
+              {!PROPERTY_TYPES.includes(form.propertyType) && <option value={form.propertyType}>{form.propertyType}</option>}
+              {PROPERTY_TYPES.map((t) => <option key={t} value={t}>{t[0].toUpperCase() + t.slice(1)}</option>)}
+            </select>
+          </Field>
+          <Field label="Transaction *">
+            <select className={INPUT} value={form.transactionType} onChange={(e) => setField('transactionType', e.target.value)}>
+              <option value="buy">Sale</option>
+              <option value="rent">Rent</option>
+            </select>
+          </Field>
+          {form.category !== 'commercial' && (
+            <Field label="BHK">
+              <select className={INPUT} value={form.bhk || 0} onChange={(e) => setField('bhk', e.target.value)}>
+                <option value="0">N/A</option>
+                {[1, 2, 3, 4, 5, 6].map((b) => <option key={b} value={b}>{b} BHK</option>)}
+              </select>
+            </Field>
+          )}
+          <Field label={form.transactionType === 'rent' ? 'Rent / month (₹) *' : 'Price (₹) *'}>
+            <input type="number" min="0" className={INPUT} value={form.price} onChange={(e) => setField('price', e.target.value)} required />
+          </Field>
+          <Field label="Area (sqft)">
+            <input type="number" min="0" className={INPUT} value={form.sqft} onChange={(e) => setField('sqft', e.target.value)} />
+          </Field>
+          <Field label="Furnishing">
+            <select className={INPUT} value={form.furnishing} onChange={(e) => setField('furnishing', e.target.value)}>
+              {!FURNISHING.some(([v]) => v === form.furnishing) && <option value={form.furnishing}>{form.furnishing}</option>}
+              {FURNISHING.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </Field>
+          <Field label="Floor">
+            <input type="number" className={INPUT} value={form.floorNumber} onChange={(e) => setField('floorNumber', e.target.value)} />
+          </Field>
+          <Field label="Total floors">
+            <input type="number" min="0" className={INPUT} value={form.totalFloors} onChange={(e) => setField('totalFloors', e.target.value)} />
+          </Field>
+          <Field label="Description" className="col-span-2 sm:col-span-3">
+            <textarea rows={4} className={INPUT} value={form.description} onChange={(e) => setField('description', e.target.value)} />
+          </Field>
+        </div>
+      </Section>
 
-            <div className="grid grid-cols-3 gap-3 mb-4">
-              <div>
-                <label className="block text-xs font-semibold mb-1">Category *</label>
-                <select className="w-full border border-gray-200 rounded-md px-2.5 py-2 text-sm" value={form.category} onChange={(e) => setField('category', e.target.value)}>
-                  <option value="residential">Residential</option>
-                  <option value="commercial">Commercial</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">Property Type *</label>
-                <select className="w-full border border-gray-200 rounded-md px-2.5 py-2 text-sm" value={form.propertyType} onChange={(e) => setField('propertyType', e.target.value)}>
-                  {PROPERTY_TYPES.map((t) => <option key={t} value={t}>{t[0].toUpperCase() + t.slice(1)}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">Transaction *</label>
-                <select className="w-full border border-gray-200 rounded-md px-2.5 py-2 text-sm" value={form.transactionType} onChange={(e) => setField('transactionType', e.target.value)}>
-                  <option value="buy">Sale</option>
-                  <option value="rent">Rent</option>
-                </select>
-              </div>
-            </div>
+      <Section title="Owner / contact">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <Field label="Contact name">
+            <input className={INPUT} value={form.contactName} onChange={(e) => setField('contactName', e.target.value)} />
+          </Field>
+          <Field label="Contact phone">
+            <input className={INPUT} inputMode="tel" value={form.contactPhone} onChange={(e) => setField('contactPhone', e.target.value)} />
+          </Field>
+        </div>
+      </Section>
 
-            <div className="grid grid-cols-3 gap-3 mb-4">
-              {form.category !== 'commercial' && (
-                <div>
-                  <label className="block text-xs font-semibold mb-1">BHK</label>
-                  <select className="w-full border border-gray-200 rounded-md px-2.5 py-2 text-sm" value={form.bhk} onChange={(e) => setField('bhk', e.target.value)}>
-                    <option value="0">N/A</option>
-                    {[1, 2, 3, 4, 5, 6].map((b) => <option key={b} value={b}>{b} BHK</option>)}
-                  </select>
+      <Section title="Status">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <Field label="Status">
+            <select className={INPUT} value={form.status} onChange={(e) => setField('status', e.target.value)}>
+              <option value="active">Active (live)</option>
+              <option value="pending">Under review</option>
+              <option value="sold">Sold</option>
+              <option value="rented">Rented</option>
+            </select>
+          </Field>
+          <Field label="Approved">
+            <select className={INPUT} value={form.isApproved} onChange={(e) => setField('isApproved', e.target.value)}>
+              <option value="true">Yes</option>
+              <option value="false">No</option>
+            </select>
+          </Field>
+          <Field label="Verified badge">
+            <select className={INPUT} value={form.isVerified} onChange={(e) => setField('isVerified', e.target.value)}>
+              <option value="false">No</option>
+              <option value="true">Yes</option>
+            </select>
+          </Field>
+        </div>
+      </Section>
+
+      <Section title={`Images (${images.length})`} aside={uploading ? <span className="text-xs text-gray-500">{uploadStatus}</span> : null}>
+        <label className="block border-2 border-dashed border-gray-200 rounded-lg p-5 text-center cursor-pointer hover:border-primary">
+          <input type="file" multiple accept="image/jpeg,image/png,image/webp,image/gif" className="hidden" onChange={(e) => { if (e.target.files.length) handleImageFiles(e.target.files); e.target.value = ''; }} />
+          <p className="text-sm"><strong>Click to upload</strong> images</p>
+          <p className="text-[11px] text-gray-400 mt-0.5">JPG, PNG or WebP, up to 10 MB each</p>
+        </label>
+        {!uploading && uploadStatus && <p className="text-xs text-gray-500 mt-2">{uploadStatus}</p>}
+        <div className="mt-3 space-y-2">
+          {images.map((img, idx) => (
+            <div key={`${img.url}-${idx}`} className="flex gap-3 p-2.5 bg-gray-50 rounded-lg border border-gray-200">
+              <div className="w-24 h-20 shrink-0 rounded-md overflow-hidden bg-gray-200 relative">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={img.url} alt={img.alt_text || ''} className="w-full h-full object-cover" />
+                {img.is_primary && <span className="absolute top-1 left-1 bg-amber-400 text-[10px] font-bold px-1.5 py-0.5 rounded">Cover</span>}
+              </div>
+              <div className="flex-1 min-w-0 space-y-1">
+                <input placeholder="ALT text" value={img.alt_text || ''} onChange={(e) => updateImage(idx, { alt_text: e.target.value })} className="w-full border border-gray-200 rounded px-2 py-1 text-xs" />
+                <input placeholder="Caption (optional)" value={img.caption || ''} onChange={(e) => updateImage(idx, { caption: e.target.value })} className="w-full border border-gray-200 rounded px-2 py-1 text-xs" />
+                <div className="flex gap-1">
+                  <button type="button" onClick={() => setPrimary(idx)} className="border border-gray-200 bg-white rounded px-2 py-0.5 text-xs">★ Cover</button>
+                  <button type="button" onClick={() => moveImage(idx, -1)} className="border border-gray-200 bg-white rounded px-2 py-0.5 text-xs" aria-label="Move up">↑</button>
+                  <button type="button" onClick={() => moveImage(idx, 1)} className="border border-gray-200 bg-white rounded px-2 py-0.5 text-xs" aria-label="Move down">↓</button>
+                  <button type="button" onClick={() => removeImage(idx)} className="bg-red-500 text-white rounded px-2 py-0.5 text-xs" aria-label="Remove">✕</button>
                 </div>
-              )}
-              <div>
-                <label className="block text-xs font-semibold mb-1">Price (₹) *</label>
-                <input type="number" className="w-full border border-gray-200 rounded-md px-2.5 py-2 text-sm" value={form.price} onChange={(e) => setField('price', e.target.value)} required />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">Area (sqft)</label>
-                <input type="number" className="w-full border border-gray-200 rounded-md px-2.5 py-2 text-sm" value={form.sqft} onChange={(e) => setField('sqft', e.target.value)} />
               </div>
             </div>
-
-            <div className="grid grid-cols-3 gap-3 mb-4">
-              <div>
-                <label className="block text-xs font-semibold mb-1">Furnishing</label>
-                <select className="w-full border border-gray-200 rounded-md px-2.5 py-2 text-sm" value={form.furnishing} onChange={(e) => setField('furnishing', e.target.value)}>
-                  <option value="unfurnished">Unfurnished</option>
-                  <option value="semi-furnished">Semi Furnished</option>
-                  <option value="fully-furnished">Fully Furnished</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">Floor</label>
-                <input type="number" className="w-full border border-gray-200 rounded-md px-2.5 py-2 text-sm" value={form.floorNumber} onChange={(e) => setField('floorNumber', e.target.value)} />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">Total Floors</label>
-                <input type="number" className="w-full border border-gray-200 rounded-md px-2.5 py-2 text-sm" value={form.totalFloors} onChange={(e) => setField('totalFloors', e.target.value)} />
-              </div>
-            </div>
-
-            <div className="mb-4">
-              <label className="block text-xs font-semibold mb-1">Description</label>
-              <textarea rows={4} className="w-full border border-gray-200 rounded-md px-2.5 py-2 text-sm" value={form.description} onChange={(e) => setField('description', e.target.value)} />
-            </div>
-            <div className="mb-4">
-              <label className="block text-xs font-semibold mb-1">Contact Name</label>
-              <input className="w-full border border-gray-200 rounded-md px-2.5 py-2 text-sm" value={form.contactName} onChange={(e) => setField('contactName', e.target.value)} />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1">Contact Phone</label>
-              <input className="w-full border border-gray-200 rounded-md px-2.5 py-2 text-sm" value={form.contactPhone} onChange={(e) => setField('contactPhone', e.target.value)} />
-            </div>
-          </div>
+          ))}
         </div>
+      </Section>
 
-        <div>
-          <div className="bg-white rounded-lg shadow mb-4">
-            <div className="px-5 py-4 border-b border-gray-200 font-bold text-gray-900">Status & Actions</div>
-            <div className="p-5">
-              <div className="mb-4">
-                <label className="block text-xs font-semibold mb-1">Status</label>
-                <select className="w-full border border-gray-200 rounded-md px-2.5 py-2 text-sm" value={form.status} onChange={(e) => setField('status', e.target.value)}>
-                  <option value="active">Active (Live)</option>
-                  <option value="pending">Under Review</option>
-                  <option value="rejected">Rejected</option>
-                  <option value="sold">Sold</option>
-                  <option value="rented">Rented</option>
-                </select>
-              </div>
-              <div className="mb-4">
-                <label className="block text-xs font-semibold mb-1">Approved</label>
-                <select className="w-full border border-gray-200 rounded-md px-2.5 py-2 text-sm" value={form.isApproved} onChange={(e) => setField('isApproved', e.target.value)}>
-                  <option value="true">Yes</option>
-                  <option value="false">No</option>
-                </select>
-              </div>
-              <div className="mb-4">
-                <label className="block text-xs font-semibold mb-1">Verified</label>
-                <select className="w-full border border-gray-200 rounded-md px-2.5 py-2 text-sm" value={form.isVerified} onChange={(e) => setField('isVerified', e.target.value)}>
-                  <option value="false">No</option>
-                  <option value="true">Yes, show Verified badge</option>
-                </select>
-                <p className="text-[11px] text-gray-400 mt-1">Only verified listings get the badge and show under the Verified filter.</p>
-              </div>
-              <button type="submit" disabled={saving} className="w-full bg-btn hover:bg-btn-hover text-white rounded-md py-2.5 font-semibold disabled:opacity-60">
-                {saving ? 'Saving…' : 'Save All Changes'}
-              </button>
-              <div className="text-center text-[11px] text-gray-400 mt-2">ID: {property.propertyId}</div>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-lg shadow mb-4">
-            <div className="px-5 py-4 border-b border-gray-200 font-bold text-gray-900">Schema Markup (JSON-LD)</div>
-            <div className="p-5">
-              <textarea
-                className="w-full border border-gray-200 rounded-md px-2.5 py-2 text-xs font-mono min-h-[140px]"
-                value={form.custom_schema}
-                onChange={(e) => setField('custom_schema', e.target.value)}
-                placeholder='{"@context":"https://schema.org","@type":"RealEstateListing",...}'
-              />
-              {schemaError && <div className="text-xs text-red-600 mt-1">{schemaError}</div>}
-            </div>
-          </div>
-
-          <div className="bg-white rounded-lg shadow">
-            <div className="px-5 py-4 border-b border-gray-200 font-bold text-gray-900">Property Images</div>
-            <div className="p-5">
-              <label className="block border-2 border-dashed border-gray-200 rounded-lg p-8 text-center cursor-pointer hover:border-primary">
-                <input type="file" multiple accept="image/*" className="hidden" onChange={(e) => e.target.files.length && handleImageFiles(e.target.files)} />
-                <div className="text-3xl mb-2">📷</div>
-                <p className="text-sm"><strong>Click or drag & drop</strong> images here</p>
-                <p className="text-[11px] text-gray-400 mt-1">Auto-compressed to WebP. Min 5 recommended.</p>
-              </label>
-              {uploading && <div className="text-xs text-gray-500 text-center mt-2">{uploadStatus}</div>}
-
-              <div className="mt-4 space-y-2.5">
-                {images.map((img, idx) => (
-                  <div key={idx} className="flex gap-3 p-3 bg-gray-50 rounded-md border border-gray-200">
-                    <div className="w-28 h-20 min-w-[7rem] rounded-md overflow-hidden bg-gray-200 relative">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={img.url} alt={img.alt_text || ''} className="w-full h-full object-cover" />
-                      {img.is_primary && <span className="absolute top-1 left-1 bg-amber-400 text-[10px] font-bold px-1.5 py-0.5 rounded">Primary</span>}
-                    </div>
-                    <div className="flex-1">
-                      <input placeholder="ALT text" value={img.alt_text} onChange={(e) => updateImage(idx, { alt_text: e.target.value })} className="w-full border border-gray-200 rounded px-2 py-1 text-xs mb-1" />
-                      <input placeholder="Title (optional)" value={img.title} onChange={(e) => updateImage(idx, { title: e.target.value })} className="w-full border border-gray-200 rounded px-2 py-1 text-xs mb-1" />
-                      <input placeholder="Caption (optional)" value={img.caption} onChange={(e) => updateImage(idx, { caption: e.target.value })} className="w-full border border-gray-200 rounded px-2 py-1 text-xs mb-1" />
-                      <div className="flex gap-1 mt-1">
-                        <button type="button" onClick={() => setPrimary(idx)} className="border border-gray-200 rounded px-2 py-1 text-xs">★ Primary</button>
-                        <button type="button" onClick={() => moveImage(idx, -1)} className="border border-gray-200 rounded px-2 py-1 text-xs">↑</button>
-                        <button type="button" onClick={() => moveImage(idx, 1)} className="border border-gray-200 rounded px-2 py-1 text-xs">↓</button>
-                        <button type="button" onClick={() => removeImage(idx)} className="bg-red-500 text-white rounded px-2 py-1 text-xs">✕</button>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
+      <details className="bg-white rounded-xl border border-gray-200">
+        <summary className="px-4 py-3 text-sm font-bold text-gray-900 cursor-pointer">Schema markup (JSON-LD)</summary>
+        <div className="px-4 pb-4">
+          <textarea
+            className="w-full border border-gray-200 rounded-md px-2.5 py-2 text-xs font-mono min-h-[120px]"
+            value={form.custom_schema}
+            onChange={(e) => setField('custom_schema', e.target.value)}
+            placeholder='{"@context":"https://schema.org","@type":"RealEstateListing",...}'
+          />
+          {schemaError && <div className="text-xs text-red-600 mt-1">{schemaError}</div>}
         </div>
+      </details>
+
+      <div className={footerClassName}>
+        {message && (
+          <div className={`px-3 py-2 rounded-lg mb-2 text-sm ${message.type === 'success' ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}`} role="status">
+            {message.text}
+          </div>
+        )}
+        <button type="submit" disabled={saving || uploading} className="w-full bg-btn hover:bg-btn-hover text-white rounded-lg py-2.5 font-semibold disabled:opacity-60">
+          {saving ? 'Saving…' : 'Save all changes'}
+        </button>
       </div>
     </form>
   );

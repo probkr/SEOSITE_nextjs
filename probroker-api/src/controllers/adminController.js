@@ -17,6 +17,7 @@ const ImportJob = require('../models/ImportJob');
 
 const { generateSlug, generatePropertySlug, generatePropertyId } = require('../services/slugify');
 const { uploadImageToR2, uploadRawToR2 } = require('../services/r2Storage');
+const { uploadToImageService } = require('./adsController');
 const { normalizeImportRecord } = require('../services/importMapper');
 const { generateAiDescription } = require('../services/priceFormat');
 
@@ -107,21 +108,35 @@ exports.deleteListing = async (req, res) => {
   res.json({ success: true });
 };
 
+// Dropdown options for the edit panel: only the areas of one city and the societies of one area,
+// names and ids only. Loading every area and society (full documents) made the edit page hang.
+async function listingOptions(cityId, areaId) {
+  const [areas, societies] = await Promise.all([
+    cityId ? Area.find({ cityId, isActive: { $ne: false } }, { _id: 0, id: 1, name: 1, cityId: 1 }).sort({ name: 1 }).lean() : [],
+    areaId ? Society.find({ areaId, isActive: { $ne: false } }, { _id: 0, id: 1, name: 1, areaId: 1 }).sort({ name: 1 }).limit(1000).lean() : [],
+  ]);
+  return { areas, societies };
+}
+
 exports.getListingForEdit = async (req, res) => {
   const prop = await Property.findOne({ propertyId: req.params.propertyId }, { _id: 0 }).lean();
   if (!prop) return res.status(404).json({ error: 'Property not found' });
-  const [area, city, cities, areas, societies] = await Promise.all([
-    Area.findOne({ id: prop.areaId }, { _id: 0 }).lean(),
-    City.findOne({ id: prop.cityId }, { _id: 0 }).lean(),
-    City.find({ isActive: true }, { _id: 0 }).sort({ name: 1 }).lean(),
-    Area.find({ isActive: true }, { _id: 0 }).lean(),
-    Society.find({ isActive: true }, { _id: 0 }).lean(),
+  const [area, city, cities, options] = await Promise.all([
+    Area.findOne({ id: prop.areaId }, { _id: 0, name: 1, slug: 1 }).lean(),
+    City.findOne({ id: prop.cityId }, { _id: 0, name: 1, slug: 1 }).lean(),
+    City.find({ isActive: { $ne: false } }, { _id: 0, id: 1, name: 1 }).sort({ name: 1 }).lean(),
+    listingOptions(prop.cityId, prop.areaId),
   ]);
   prop.areaName = area ? area.name : '';
   prop.cityName = city ? city.name : '';
   prop.areaSlug = area ? area.slug : '';
   prop.citySlug = city ? city.slug : '';
-  res.json({ property: prop, cities, areas, societies });
+  res.json({ property: prop, cities, areas: options.areas, societies: options.societies });
+};
+
+// GET /admin/listing-options?cityId=&areaId= -> { areas, societies } when the city/area changes.
+exports.getListingOptions = async (req, res) => {
+  res.json(await listingOptions(String(req.query.cityId || ''), String(req.query.areaId || '')));
 };
 
 function buildPropertyTitle(prop) {
@@ -189,9 +204,18 @@ exports.saveListingEdit = async (req, res) => {
     update.custom_schema = '';
   }
 
-  if (form.images_json) {
+  // The admin form sends `images` as an array; older callers sent `images_json` as a string.
+  if (Array.isArray(form.images) || form.images_json) {
     try {
-      const images = JSON.parse(form.images_json);
+      const images = (Array.isArray(form.images) ? form.images : JSON.parse(form.images_json))
+        .filter((im) => im && typeof im.url === 'string' && /^https?:\/\//i.test(im.url))
+        .map((im) => ({
+          url: im.url,
+          alt_text: String(im.alt_text || '').slice(0, 200),
+          title: String(im.title || '').slice(0, 200),
+          caption: String(im.caption || '').slice(0, 300),
+          is_primary: im.is_primary === true,
+        }));
       const areaDoc = update.areaId ? await Area.findOne({ id: update.areaId }, { _id: 0 }).lean() : null;
       const cityDoc = update.cityId ? await City.findOne({ id: update.cityId }, { _id: 0 }).lean() : null;
       let ad = areaDoc, cd = cityDoc;
@@ -241,8 +265,17 @@ exports.saveListingEdit = async (req, res) => {
 exports.uploadListingImage = async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
   if (req.file.size > 10 * 1024 * 1024) return res.status(400).json({ error: 'File too large (max 10MB)' });
-  const result = await uploadImageToR2(req.file.buffer, req.file.originalname, 'properties');
-  if (!result.success) return res.status(500).json({ error: result.error || 'Upload failed' });
+  if (!String(req.file.mimetype || '').startsWith('image/') || req.file.mimetype === 'image/svg+xml') {
+    return res.status(400).json({ error: 'Use a JPG, PNG or WebP image' });
+  }
+  // Stored through PRObroker's upload service (api.probroker.in), like owner photos. R2 isn't set up.
+  let result;
+  try {
+    result = { url: await uploadToImageService(req.file.buffer, req.file.mimetype, req.file.originalname || 'photo.jpg') };
+  } catch (e) {
+    console.error('[admin] listing image upload failed:', e.message);
+    return res.status(502).json({ error: 'Upload failed, please try again' });
+  }
 
   const prop = await Property.findOne({ propertyId: req.params.propertyId }, { _id: 0 }).lean();
   let altText = '';

@@ -1,10 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { clientFetchJson } from '@/lib/api';
 import { formatPrice, formatDate } from '@/lib/format';
 import Badge from '@/components/admin/Badge';
+import PropertyEditDrawer from '@/components/admin/PropertyEditDrawer';
 
 const STATUS_BADGE = { active: 'green', pending: 'yellow', sold: 'gray', rented: 'gray' };
 const SOURCE_BADGE = { import: 'blue', owner: 'yellow', probroker: 'purple' };
@@ -12,6 +13,9 @@ const SOURCE_BADGE = { import: 'blue', owner: 'yellow', probroker: 'purple' };
 export default function ListingsTable({ listings }) {
   const router = useRouter();
   const [busyId, setBusyId] = useState(null);
+  const [editingId, setEditingId] = useState(null); // propertyId open in the right-side panel
+  const closeEditor = useCallback(() => setEditingId(null), []);
+  const handleSaved = useCallback(() => router.refresh(), [router]);
   // Optimistic per-row verified state, so the tag flips instantly without refetching the page.
   const [verifiedOverride, setVerifiedOverride] = useState({});
   const isVerified = (p) => (p.propertyId in verifiedOverride ? verifiedOverride[p.propertyId] : p.isVerified === true);
@@ -61,6 +65,7 @@ export default function ListingsTable({ listings }) {
   }
 
   return (
+    <>
     <table className="w-full text-sm">
       <thead className="bg-gray-50 text-[11px] uppercase text-gray-500">
         <tr>
@@ -111,7 +116,7 @@ export default function ListingsTable({ listings }) {
             <td className="px-3.5 py-2.5 text-xs text-gray-400 whitespace-nowrap">{formatDate(p.createdAt)}</td>
             <td className="px-3.5 py-2.5 whitespace-nowrap">
               <div className="flex gap-1">
-                <a href={`/admin/listings/${p.propertyId}/edit`} className="bg-btn hover:bg-btn-hover text-white text-xs rounded px-2.5 py-1.5">Edit</a>
+                <button type="button" onClick={() => setEditingId(p.propertyId)} className="bg-btn hover:bg-btn-hover text-white text-xs rounded px-2.5 py-1.5">Edit</button>
                 <a href={`/property/${p.slug || p.propertyId}`} target="_blank" rel="noreferrer" className="border border-gray-200 text-xs rounded px-2.5 py-1.5">View</a>
                 <button disabled={busyId === p.propertyId} onClick={() => toggleStatus(p)} className="border border-gray-200 text-xs rounded px-2.5 py-1.5">
                   {p.status === 'active' ? 'Sold' : 'Activate'}
@@ -126,5 +131,7 @@ export default function ListingsTable({ listings }) {
         )}
       </tbody>
     </table>
+    {editingId && <PropertyEditDrawer propertyId={editingId} onClose={closeEditor} onSaved={handleSaved} />}
+    </>
   );
 }
