@@ -1,30 +1,34 @@
 import { adminFetchJson } from '@/lib/api';
-import AreasClient from '@/components/admin/AreasClient';
+import AreasSheet from '@/components/admin/AreasSheet';
 
 export const dynamic = 'force-dynamic';
 
+// Filters live in the URL so a view (e.g. "Ahmedabad, thinnest content first") can be bookmarked.
+const KEYS = ['page', 'q', 'city', 'status', 'featured', 'sort', 'per_page', 'action'];
+
 export default async function AreasPage({ searchParams }) {
-  const q = searchParams.q || '';
-  let data = { areas: [], cities: [] };
+  const query = Object.fromEntries(KEYS.map((k) => [k, searchParams[k] || '']));
+  query.page = String(Math.max(1, Number(query.page) || 1));
+  const qs = new URLSearchParams(Object.entries(query).filter(([k, v]) => v && k !== 'action')).toString();
+
+  let data;
   try {
-    const [areasRes, citiesRes] = await Promise.all([
-      adminFetchJson(`/admin/areas?q=${encodeURIComponent(q)}&all=1`),
-      adminFetchJson('/admin/cities?all=1')
-    ]);
-    data = { areas: areasRes.areas || areasRes || [], cities: citiesRes.cities || citiesRes || [] };
+    data = await adminFetchJson(`/admin/areas?${qs}`);
   } catch (e) {
-    data = { areas: [], cities: [], error: e.message };
+    data = { error: e.message };
   }
 
   return (
-    <div>
-      {data.error && <div className="bg-red-100 text-red-800 px-4 py-2.5 rounded-lg mb-4 text-sm">API error: {data.error}</div>}
-      <form method="get" className="flex gap-2 mb-4">
-        <input type="text" name="q" defaultValue={q} placeholder="Search areas by name…" className="border border-gray-200 rounded-md px-3 py-2 text-sm flex-1 max-w-sm" />
-        <button type="submit" className="bg-btn hover:bg-btn-hover text-white rounded-md px-4 py-2 text-sm font-semibold">Search</button>
-        {q && <a href="/admin/areas" className="text-xs text-gray-500 self-center">Reset</a>}
-      </form>
-      <AreasClient areas={data.areas} cities={data.cities} />
-    </div>
+    <AreasSheet
+      query={query}
+      areas={data.areas || []}
+      total={data.total || 0}
+      page={data.page || Number(query.page)}
+      perPage={data.perPage || 50}
+      totalPages={data.totalPages || 1}
+      cities={data.cities || []}
+      cityCounts={data.cityCounts || {}}
+      error={data.error}
+    />
   );
 }

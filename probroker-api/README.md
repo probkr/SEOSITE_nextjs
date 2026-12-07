@@ -10,7 +10,7 @@ database and collection names** as the Python app (`cities`, `areas`, `societies
 
 ```bash
 cd probroker-api
-cp .env.example .env   # fill in real values
+# copy .env from the live server or a teammate (it is not in git)
 npm install
 npm start               # or: npm run dev (nodemon)
 ```

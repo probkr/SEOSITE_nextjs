@@ -1,21 +1,16 @@
 import { adminFetchJson } from '@/lib/api';
-import RedirectsClient from '@/components/admin/RedirectsClient';
+import RedirectsBoard from '@/components/admin/RedirectsBoard';
 
 export const dynamic = 'force-dynamic';
 
+// GET /admin/redirects → adminController.listRedirects → MongoDB collection "redirects".
 export default async function RedirectsPage() {
-  let redirects = [];
-  let error = null;
+  let data;
   try {
-    const res = await adminFetchJson('/admin/redirects');
-    redirects = res.redirects || res || [];
+    data = await adminFetchJson('/admin/redirects');
   } catch (e) {
-    error = e.message;
+    data = { error: e.message };
   }
-  return (
-    <div>
-      {error && <div className="bg-red-100 text-red-800 px-4 py-2.5 rounded-lg mb-4 text-sm">API error: {error}</div>}
-      <RedirectsClient redirects={redirects} />
-    </div>
-  );
+  const redirects = Array.isArray(data) ? data : data.redirects || [];
+  return <RedirectsBoard redirects={redirects} error={data.error} />;
 }

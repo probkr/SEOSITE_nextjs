@@ -1,21 +1,16 @@
 import { adminFetchJson } from '@/lib/api';
-import AdsClient from '@/components/admin/AdsClient';
+import AdsBoard from '@/components/admin/AdsBoard';
 
 export const dynamic = 'force-dynamic';
 
+// GET /admin/ads → adsController.listAds → MongoDB collection "ads".
 export default async function AdsPage() {
-  let ads = [];
-  let error = null;
+  let data;
   try {
-    const res = await adminFetchJson('/admin/ads');
-    ads = Array.isArray(res) ? res : res?.ads || [];
+    data = await adminFetchJson('/admin/ads');
   } catch (e) {
-    error = e.message;
+    data = { error: e.message };
   }
-  return (
-    <div>
-      {error && <div className="bg-red-100 text-red-800 px-4 py-2.5 rounded-lg mb-4 text-sm">API error: {error}</div>}
-      <AdsClient ads={ads} />
-    </div>
-  );
+  const ads = Array.isArray(data) ? data : data.ads || [];
+  return <AdsBoard ads={ads} error={data.error} />;
 }

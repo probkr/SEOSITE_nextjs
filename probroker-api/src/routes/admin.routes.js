@@ -36,6 +36,7 @@ router.get('/areas/edit/:areaId', admin.getAreaForEdit);
 router.post('/areas/edit/:areaId', admin.saveAreaEdit);
 router.post('/areas/delete/:areaId', admin.deleteArea);
 router.post('/areas/toggle-featured/:areaId', admin.toggleAreaFeatured);
+router.post('/areas/set-active/:areaId', admin.setAreaActive);
 
 // Societies
 router.get('/societies', admin.listSocietiesAdmin);
@@ -48,6 +49,7 @@ router.post(
 );
 router.post('/societies/delete/:societyId', admin.deleteSociety);
 router.post('/societies/toggle-featured/:societyId', admin.toggleSocietyFeatured);
+router.post('/societies/set-active/:societyId', admin.setSocietyActive);
 
 // Cities
 router.get('/cities', admin.listCitiesAdmin);
@@ -56,6 +58,7 @@ router.post('/cities/add', admin.addCity);
 // Inquiries
 router.get('/inquiries', admin.listInquiries);
 router.get('/inquiries/export', admin.exportInquiries);
+router.post('/inquiries/:id/status', admin.setInquiryStatus);
 
 // Bulk import
 router.post('/bulk-import', admin.bulkImport);
@@ -95,6 +98,8 @@ router.post('/ads/:adId/delete', ads.deleteAd);
 // Subscription: plans, features, pricing, promo codes (:kind = plans | features | pricing | promos)
 router.get('/subscription', subs.overview);
 router.get('/paid-users', subs.paidUsers);
+router.get('/paid-users/dashboard', subs.paidUsersDashboard);
+router.get('/paid-users/user/:phone', subs.paidUserDetail);
 router.post('/paid-users/:id/expire', subs.expireSubscription);
 router.post('/paid-users/:id/extend', subs.extendSubscription);
 router.post('/subscription/:kind/save', subs.save);
@@ -106,6 +111,7 @@ router.get('/blog', admin.listBlogAdmin);
 router.get('/blog/edit/:postId', admin.getBlogForEdit);
 router.post('/blog/save', upload.single('featured_image_file'), admin.saveBlog);
 router.post('/blog/delete/:postId', admin.deleteBlog);
+router.post('/blog/status/:postId', admin.setBlogStatus);
 router.post('/blog/upload-image', upload.single('image'), admin.uploadBlogImage);
 
 // Utilities

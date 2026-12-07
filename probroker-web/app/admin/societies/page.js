@@ -1,30 +1,34 @@
 import { adminFetchJson } from '@/lib/api';
-import SocietiesClient from '@/components/admin/SocietiesClient';
+import SocietiesSheet from '@/components/admin/SocietiesSheet';
 
 export const dynamic = 'force-dynamic';
 
+// Filters live in the URL so a view can be bookmarked or shared.
+const KEYS = ['page', 'q', 'city', 'area', 'type', 'status', 'featured', 'sort', 'per_page', 'action'];
+
 export default async function SocietiesPage({ searchParams }) {
-  const q = searchParams.q || '';
-  let data = { societies: [], areas: [] };
+  const query = Object.fromEntries(KEYS.map((k) => [k, searchParams[k] || '']));
+  query.page = String(Math.max(1, Number(query.page) || 1));
+  const qs = new URLSearchParams(Object.entries(query).filter(([k, v]) => v && k !== 'action')).toString();
+
+  let data;
   try {
-    const [societiesRes, areasRes] = await Promise.all([
-      adminFetchJson(`/admin/societies?q=${encodeURIComponent(q)}&all=1`),
-      adminFetchJson('/admin/areas?all=1')
-    ]);
-    data = { societies: societiesRes.societies || societiesRes || [], areas: areasRes.areas || areasRes || [] };
+    data = await adminFetchJson(`/admin/societies?${qs}`);
   } catch (e) {
-    data = { societies: [], areas: [], error: e.message };
+    data = { error: e.message };
   }
 
   return (
-    <div>
-      {data.error && <div className="bg-red-100 text-red-800 px-4 py-2.5 rounded-lg mb-4 text-sm">API error: {data.error}</div>}
-      <form method="get" className="flex gap-2 mb-4">
-        <input type="text" name="q" defaultValue={q} placeholder="Search societies by name…" className="border border-gray-200 rounded-md px-3 py-2 text-sm flex-1 max-w-sm" />
-        <button type="submit" className="bg-btn hover:bg-btn-hover text-white rounded-md px-4 py-2 text-sm font-semibold">Search</button>
-        {q && <a href="/admin/societies" className="text-xs text-gray-500 self-center">Reset</a>}
-      </form>
-      <SocietiesClient societies={data.societies} areas={data.areas} />
-    </div>
+    <SocietiesSheet
+      query={query}
+      societies={data.societies || []}
+      total={data.total || 0}
+      page={data.page || Number(query.page)}
+      perPage={data.perPage || 50}
+      totalPages={data.totalPages || 1}
+      cities={data.cities || []}
+      typeCounts={data.typeCounts || {}}
+      error={data.error}
+    />
   );
 }

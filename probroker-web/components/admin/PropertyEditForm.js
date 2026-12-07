@@ -15,20 +15,25 @@ const FURNISHING = [
   ['furnished', 'Furnished'],
   ['fully-furnished', 'Fully furnished'],
 ];
-const INPUT = 'w-full border border-gray-200 rounded-md px-2.5 py-2 text-sm bg-white focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none';
+const STATUS_LABEL = { active: 'Active', pending: 'Under review', sold: 'Sold', rented: 'Rented' };
+const INPUT ='w-full border border-gray-200 rounded-md px-2.5 py-2 text-sm bg-white focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none';
 const LABEL = 'block text-[11px] font-semibold uppercase tracking-wide text-gray-500 mb-1';
 
 const val = (v) => (v === null || v === undefined ? '' : v);
 
-function Section({ title, children, aside }) {
+// Collapsible section ("dropdown"): closed sections show only their title and a one-line summary,
+// so the form stays short. defaultOpen picks which ones start open.
+function Section({ title, children, aside, summary, defaultOpen = true }) {
   return (
-    <section className="bg-white rounded-xl border border-gray-200">
-      <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100">
-        <h3 className="text-sm font-bold text-gray-900">{title}</h3>
-        {aside}
-      </div>
-      <div className="p-4">{children}</div>
-    </section>
+    <details open={defaultOpen} className="group bg-white rounded-xl border border-gray-200">
+      <summary className="flex items-center gap-3 px-4 py-3 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden">
+        <svg className="w-4 h-4 shrink-0 text-gray-400 transition-transform -rotate-90 group-open:rotate-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M6 9l6 6 6-6" /></svg>
+        <h3 className="text-sm font-semibold text-gray-900">{title}</h3>
+        {summary && <span className="min-w-0 flex-1 truncate text-xs text-gray-500 group-open:hidden">{summary}</span>}
+        <span className="ml-auto">{aside}</span>
+      </summary>
+      <div className="px-4 pb-4 pt-3 border-t border-gray-100">{children}</div>
+    </details>
   );
 }
 
@@ -211,7 +216,7 @@ export default function PropertyEditForm({ property, cities = [], areas: initial
       </Section>
 
       <Section title="Property details">
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
           <Field label="Category *">
             <select className={INPUT} value={form.category} onChange={(e) => setField('category', e.target.value)}>
               <option value="residential">Residential</option>
@@ -256,13 +261,13 @@ export default function PropertyEditForm({ property, cities = [], areas: initial
           <Field label="Total floors">
             <input type="number" min="0" className={INPUT} value={form.totalFloors} onChange={(e) => setField('totalFloors', e.target.value)} />
           </Field>
-          <Field label="Description" className="col-span-2 sm:col-span-3">
+          <Field label="Description" className="col-span-2 sm:col-span-3 lg:col-span-4">
             <textarea rows={4} className={INPUT} value={form.description} onChange={(e) => setField('description', e.target.value)} />
           </Field>
         </div>
       </Section>
 
-      <Section title="Owner / contact">
+      <Section title="Owner / contact" defaultOpen={false} summary={[form.contactName, form.contactPhone].filter(Boolean).join(" · ") || "No contact"}>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Field label="Contact name">
             <input className={INPUT} value={form.contactName} onChange={(e) => setField('contactName', e.target.value)} />
@@ -273,7 +278,7 @@ export default function PropertyEditForm({ property, cities = [], areas: initial
         </div>
       </Section>
 
-      <Section title="Status">
+      <Section title="Status" defaultOpen={false} summary={`${STATUS_LABEL[form.status] || form.status} · ${form.isApproved === "true" ? "Approved" : "Not approved"} · ${form.isVerified === "true" ? "Verified" : "Not verified"}`}>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <Field label="Status">
             <select className={INPUT} value={form.status} onChange={(e) => setField('status', e.target.value)}>
@@ -298,7 +303,7 @@ export default function PropertyEditForm({ property, cities = [], areas: initial
         </div>
       </Section>
 
-      <Section title={`Images (${images.length})`} aside={uploading ? <span className="text-xs text-gray-500">{uploadStatus}</span> : null}>
+      <Section title={`Images (${images.length})`} defaultOpen={false} summary={images.length ? `${images.length} photo${images.length > 1 ? "s" : ""}` : "No photos yet"} aside={uploading ? <span className="text-xs text-gray-500">{uploadStatus}</span> : null}>
         <label className="block border-2 border-dashed border-gray-200 rounded-lg p-5 text-center cursor-pointer hover:border-primary">
           <input type="file" multiple accept="image/jpeg,image/png,image/webp,image/gif" className="hidden" onChange={(e) => { if (e.target.files.length) handleImageFiles(e.target.files); e.target.value = ''; }} />
           <p className="text-sm"><strong>Click to upload</strong> images</p>
@@ -347,7 +352,7 @@ export default function PropertyEditForm({ property, cities = [], areas: initial
             {message.text}
           </div>
         )}
-        <button type="submit" disabled={saving || uploading} className="w-full bg-btn hover:bg-btn-hover text-white rounded-lg py-2.5 font-semibold disabled:opacity-60">
+        <button type="submit" disabled={saving || uploading} className="w-full bg-teal-700 hover:bg-teal-800 text-white rounded-lg py-2.5 text-sm font-semibold disabled:opacity-60">
           {saving ? 'Saving…' : 'Save all changes'}
         </button>
       </div>

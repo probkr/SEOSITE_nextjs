@@ -14,6 +14,7 @@ const BlogPost = require('../models/BlogPost');
 const Page = require('../models/Page');
 const Setting = require('../models/Setting');
 const ImportJob = require('../models/ImportJob');
+const SubscriptionOrder = require('../models/SubscriptionOrder');
 
 const { generateSlug, generatePropertySlug, generatePropertyId } = require('../services/slugify');
 const { uploadImageToR2, uploadRawToR2 } = require('../services/r2Storage');
@@ -25,22 +26,142 @@ const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const nowIso = () => new Date().toISOString();
 
 // ==================== DASHBOARD ====================
+// Dates are stored as ISO strings, so "YYYY-MM-DD" prefixes compare and group correctly.
+const TREND_WEEKS = 12;
+const RECENT_LIMIT = 5;
+// Fields the dashboard lists need to name a property: "3 BHK flat, Shaligram · Bopal, Ahmedabad".
+const LIST_FIELDS = {
+  propertyId: 1, category: 1, transactionType: 1, propertyType: 1, bhk: 1, sqft: 1,
+  premiseName: 1, areaId: 1, cityId: 1, price: 1, listingType: 1,
+};
+const DAY = 86400000;
+const ymd = (d) => d.toISOString().slice(0, 10);
+
+// Monday (UTC) of the current week, minus (TREND_WEEKS - 1) weeks: first day of the trend.
+function trendStart() {
+  const now = new Date();
+  const monday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+  return new Date(monday.getTime() - (TREND_WEEKS - 1) * 7 * DAY);
+}
+
+// Per-week counts, zero-filled: [{ week: 'YYYY-MM-DD' (that week's Monday), count }].
+async function weeklyCounts(Model, field, start) {
+  const rows = await Model.aggregate([
+    { $match: { [field]: { $gte: ymd(start) } } },
+    { $group: { _id: { $substrBytes: [`$${field}`, 0, 10] }, count: { $sum: 1 } } },
+  ]);
+  const weeks = Array.from({ length: TREND_WEEKS }, (_, i) => ({ week: ymd(new Date(start.getTime() + i * 7 * DAY)), count: 0 }));
+  for (const r of rows) {
+    const i = Math.floor((new Date(`${r._id}T00:00:00Z`).getTime() - start.getTime()) / (7 * DAY));
+    if (i >= 0 && i < TREND_WEEKS) weeks[i].count += r.count;
+  }
+  return weeks;
+}
+
 exports.dashboard = async (req, res) => {
-  const [totalActive, totalPending, totalCities, totalAreas, totalSocieties, totalInquiries, pendingOwnerListings] = await Promise.all([
+  const start = trendStart();
+  const week = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
+
+  const [
+    totalActive, totalPending, totalSold, totalRented, totalProperties, totalVerified,
+    totalCities, totalAreas, totalSocieties,
+    totalInquiries, inquiriesThisWeek, newListingsThisWeek,
+    pendingOwnerListings,
+    blogPublished, blogDraft,
+    revenueAgg,
+    byTransaction, byCategory, byCityAgg,
+    listingTrend, inquiryTrend,
+    recentProps, recentInqs, recentOwner,
+  ] = await Promise.all([
     Property.countDocuments({ status: 'active' }),
     Property.countDocuments({ status: 'pending' }),
+    Property.countDocuments({ status: 'sold' }),
+    Property.countDocuments({ status: 'rented' }),
+    Property.estimatedDocumentCount(),
+    Property.countDocuments({ status: 'active', isVerified: true }),
     City.countDocuments({}),
     Area.countDocuments({}),
     Society.countDocuments({}),
     Inquiry.countDocuments({}),
+    Inquiry.countDocuments({ createdAt: { $gte: week } }),
+    Property.countDocuments({ createdAt: { $gte: week } }),
     OwnerListing.countDocuments({ isApproved: false }),
+    BlogPost.countDocuments({ status: 'published' }),
+    BlogPost.countDocuments({ status: { $ne: 'published' } }),
+    SubscriptionOrder.aggregate([
+      { $match: { status: 'paid' } },
+      { $group: { _id: null, amount: { $sum: '$amount' }, orders: { $sum: 1 } } },
+    ]),
+    Property.aggregate([{ $match: { status: 'active' } }, { $group: { _id: '$transactionType', count: { $sum: 1 } } }]),
+    Property.aggregate([{ $match: { status: 'active' } }, { $group: { _id: '$category', count: { $sum: 1 } } }]),
+    Property.aggregate([
+      { $match: { status: 'active' } },
+      { $group: { _id: '$cityId', count: { $sum: 1 } } },
+      { $sort: { count: -1 } },
+      { $limit: 6 },
+    ]),
+    weeklyCounts(Property, 'createdAt', start),
+    weeklyCounts(Inquiry, 'createdAt', start),
+    // ~470 old rows hold createdAt as a BSON Date, which sorts above every string in a descending
+    // sort and would push March rows to the top. Newest-first only works on the ISO strings.
+    Property.find({ createdAt: { $type: 'string' } }, { _id: 0, ...LIST_FIELDS, status: 1, slug: 1, createdAt: 1 })
+      .sort({ createdAt: -1 }).limit(RECENT_LIMIT).lean(),
+    Inquiry.find({}, { _id: 0, id: 1, name: 1, phone: 1, propertyId: 1, phoneVerified: 1, createdAt: 1 })
+      .sort({ createdAt: -1 }).limit(RECENT_LIMIT).lean(),
+    OwnerListing.find({ isApproved: false }, { _id: 0, id: 1, ...LIST_FIELDS, contactName: 1, submittedAt: 1, createdAt: 1 })
+      .sort({ submittedAt: -1 }).limit(RECENT_LIMIT).lean(),
   ]);
-  res.json({ totalActive, totalPending, totalCities, totalAreas, totalSocieties, totalInquiries, pendingOwnerListings });
+
+  // Area / city names for every row shown, and the property behind each inquiry.
+  const inqPropIds = [...new Set(recentInqs.map((i) => i.propertyId).filter(Boolean))];
+  const inqProps = await Property.find({ propertyId: { $in: inqPropIds } }, { _id: 0, ...LIST_FIELDS }).lean();
+  const rows = [...recentProps, ...recentOwner, ...inqProps];
+  const areaIds = [...new Set(rows.map((p) => p.areaId).filter(Boolean))];
+  const cityIds = [...new Set([...rows.map((p) => p.cityId), ...byCityAgg.map((c) => c._id)].filter(Boolean))];
+  const [areas, cities] = await Promise.all([
+    Area.find({ id: { $in: areaIds } }, { _id: 0, id: 1, name: 1 }).lean(),
+    City.find({ id: { $in: cityIds } }, { _id: 0, id: 1, name: 1 }).lean(),
+  ]);
+  const areaMap = Object.fromEntries(areas.map((a) => [a.id, a.name]));
+  const cityMap = Object.fromEntries(cities.map((c) => [c.id, c.name]));
+  const withPlace = (p) => ({ ...p, areaName: areaMap[p.areaId] || '', cityName: cityMap[p.cityId] || '' });
+  const inqPropMap = Object.fromEntries(inqProps.map((p) => [p.propertyId, withPlace(p)]));
+  const toObj = (rows2) => Object.fromEntries(rows2.map((r) => [r._id || 'unknown', r.count]));
+
+  res.json({
+    total_listings: totalActive,
+    total_properties: totalProperties,
+    pending_listings: totalPending,
+    pending_owner_listings: pendingOwnerListings,
+    pending_approvals: totalPending + pendingOwnerListings,
+    sold_listings: totalSold,
+    rented_listings: totalRented,
+    verified_listings: totalVerified,
+    new_listings_week: newListingsThisWeek,
+    total_inquiries: totalInquiries,
+    inquiries_week: inquiriesThisWeek,
+    total_cities: totalCities,
+    total_areas: totalAreas,
+    total_societies: totalSocieties,
+    blog_published: blogPublished,
+    blog_draft: blogDraft,
+    revenue_total: revenueAgg[0]?.amount || 0,
+    paid_orders: revenueAgg[0]?.orders || 0,
+    by_transaction: toObj(byTransaction),
+    by_category: toObj(byCategory),
+    by_city: byCityAgg.map((c) => ({ name: cityMap[c._id] || 'Unknown', count: c.count })),
+    listing_trend: listingTrend,
+    inquiry_trend: inquiryTrend,
+    recent_properties: recentProps.map(withPlace),
+    recent_inquiries: recentInqs.map((i) => ({ ...i, property: inqPropMap[i.propertyId] || null })),
+    recent_owner_listings: recentOwner.map(withPlace),
+  });
 };
 
 // ==================== LISTINGS (properties) ====================
 exports.listListings = async (req, res) => {
-  const { page: pageParam = 1, city = '', status = '', q = '', date_from = '', date_to = '', verified = '' } = req.query;
+  const { page: pageParam = 1, city = '', status = '', q = '', date_from = '', date_to = '', verified = '', area = '', society = '' } = req.query;
   const page = parseInt(pageParam, 10) || 1;
   const filters = {};
   if (city) {
@@ -48,6 +169,8 @@ exports.listListings = async (req, res) => {
     if (cityDoc) filters.cityId = cityDoc.id;
   }
   if (status) filters.status = status;
+  if (area) filters.areaId = area; // from the Areas / Societies panels
+  if (society) filters.societyId = society;
   if (verified === 'true') filters.isVerified = true;
   else if (verified === 'false') filters.isVerified = { $ne: true };
   if (q) {
@@ -64,19 +187,40 @@ exports.listListings = async (req, res) => {
     filters.createdAt = dateFilter;
   }
 
-  const perPage = 20;
+  const perPage = Math.min(100, Math.max(10, parseInt(req.query.per_page, 10) || 20));
   const skip = (page - 1) * perPage;
-  const [total, listings] = await Promise.all([
+
+  // Sorting. "Newest/oldest" sort on createdAt converted to a string: ~470 old rows store it as a
+  // BSON Date, and a plain sort puts every Date above every string, so March rows topped the list.
+  const SORTS = {
+    newest: { _sk: -1 },
+    oldest: { _sk: 1 },
+    price_desc: { price: -1, _sk: -1 },
+    price_asc: { price: 1, _sk: -1 },
+  };
+  const sort = SORTS[req.query.sort] || SORTS.newest;
+
+  const [total, listings, statusRows, allCities] = await Promise.all([
     Property.countDocuments(filters),
-    Property.find(filters, { _id: 0 }).sort({ createdAt: -1 }).skip(skip).limit(perPage).lean(),
+    Property.aggregate([
+      { $match: filters },
+      { $addFields: { _sk: { $toString: '$createdAt' } } },
+      { $sort: sort },
+      { $skip: skip },
+      { $limit: perPage },
+      { $project: { _id: 0, _sk: 0 } },
+    ]).allowDiskUse(true),
+    // Status tab counts: every filter except status itself.
+    Property.aggregate([
+      { $match: Object.fromEntries(Object.entries(filters).filter(([k]) => k !== 'status')) },
+      { $group: { _id: '$status', count: { $sum: 1 } } },
+    ]),
+    City.find({}, { _id: 0, id: 1, name: 1, slug: 1 }).sort({ name: 1 }).lean(),
   ]);
 
   const areaIds = [...new Set(listings.map((l) => l.areaId).filter(Boolean))];
-  const cityIds = [...new Set(listings.map((l) => l.cityId).filter(Boolean))];
-  const [areas, cities] = await Promise.all([
-    Area.find({ id: { $in: areaIds } }, { _id: 0 }).lean(),
-    City.find({ id: { $in: cityIds } }, { _id: 0 }).lean(),
-  ]);
+  const areas = await Area.find({ id: { $in: areaIds } }, { _id: 0, id: 1, name: 1, slug: 1 }).lean();
+  const cities = allCities;
   const areaMap = Object.fromEntries(areas.map((a) => [a.id, a]));
   const cityMap = Object.fromEntries(cities.map((c) => [c.id, c]));
   for (const l of listings) {
@@ -86,7 +230,15 @@ exports.listListings = async (req, res) => {
     l.citySlug = cityMap[l.cityId]?.slug || '';
   }
 
-  res.json({ listings, total, page, totalPages: Math.ceil(total / perPage) || 1 });
+  const statusCounts = Object.fromEntries(statusRows.map((r) => [r._id || 'unknown', r.count]));
+  statusCounts.all = statusRows.reduce((s, r) => s + r.count, 0);
+
+  res.json({
+    listings, total, page, perPage,
+    totalPages: Math.ceil(total / perPage) || 1,
+    cities: allCities.map(({ name, slug }) => ({ name, slug })),
+    statusCounts,
+  });
 };
 
 exports.updateListingStatus = async (req, res) => {
@@ -290,7 +442,7 @@ exports.uploadListingImage = async (req, res) => {
 // ==================== OWNER LISTINGS (pending approval) ====================
 exports.listOwnerListings = async (req, res) => {
   const page = parseInt(req.query.page, 10) || 1;
-  const perPage = 20;
+  const perPage = Math.min(100, Math.max(10, parseInt(req.query.per_page, 10) || 50));
   const [total, listings] = await Promise.all([
     OwnerListing.countDocuments({ isApproved: false }),
     OwnerListing.find({ isApproved: false }, { _id: 0 }).sort({ submittedAt: -1 }).skip((page - 1) * perPage).limit(perPage).lean(),
@@ -307,7 +459,7 @@ exports.listOwnerListings = async (req, res) => {
     l.areaName = areaMap[l.areaId]?.name || '';
     l.cityName = cityMap[l.cityId]?.name || '';
   }
-  res.json({ listings, total, page, totalPages: Math.ceil(total / perPage) || 1 });
+  res.json({ listings, total, page, perPage, totalPages: Math.ceil(total / perPage) || 1 });
 };
 
 exports.approveOwnerListing = async (req, res) => {
@@ -331,30 +483,104 @@ exports.rejectOwnerListing = async (req, res) => {
 };
 
 // ==================== AREAS ====================
+// ---- Shared helpers for the Areas / Societies / Cities admin lists ----
+const hasText = (field) => ({ $gt: [{ $strLenCP: { $ifNull: [`$${field}`, ''] } }, 0] });
+const pageArgs = (req, def = 50) => ({
+  page: Math.max(1, parseInt(req.query.page, 10) || 1),
+  perPage: Math.min(100, Math.max(10, parseInt(req.query.per_page, 10) || def)),
+});
+async function resolveCityId(city) {
+  if (!city) return '';
+  const doc = await City.findOne({ $or: [{ id: city }, { slug: city }] }, { _id: 0, id: 1 }).lean();
+  return doc ? doc.id : '__none__';
+}
+function activeFilter(status) {
+  if (status === 'active') return { isActive: { $ne: false } };
+  if (status === 'inactive') return { isActive: false };
+  return {};
+}
+
+// GET /admin/areas?q=&city=&status=active|inactive&featured=true&sort=name|properties|societies|updated&page=&per_page=
+// ?options=1[&city=] returns only { id, name, cityId } for dropdowns (no paging).
+// ~400 areas in all, so the matching set is counted and sorted in memory (sorting by property count needs it).
 exports.listAreasAdmin = async (req, res) => {
-  const page = parseInt(req.query.page, 10) || 1;
-  const q = req.query.q || '';
-  const perPage = 20;
-  const query = {};
-  if (q) query.name = { $regex: esc(q), $options: 'i' };
-  const [total, areas] = await Promise.all([
-    Area.countDocuments(query),
-    Area.find(query, { _id: 0 }).sort({ name: 1 }).skip((page - 1) * perPage).limit(perPage).lean(),
-  ]);
-  const cityIds = [...new Set(areas.map((a) => a.cityId).filter(Boolean))];
-  const cities = await City.find({ id: { $in: cityIds } }, { _id: 0 }).lean();
-  const cityMap = Object.fromEntries(cities.map((c) => [c.id, c]));
-  const areaIds = areas.map((a) => a.id);
-  const counts = await Property.aggregate([
-    { $match: { areaId: { $in: areaIds } } },
-    { $group: { _id: '$areaId', count: { $sum: 1 } } },
-  ]);
-  const countMap = Object.fromEntries(counts.map((c) => [c._id, c.count]));
-  for (const a of areas) {
-    a.cityName = cityMap[a.cityId]?.name || '';
-    a.propertyCount = countMap[a.id] || 0;
+  const { q = '', status = '', featured = '', sort = 'name' } = req.query;
+  const cityId = await resolveCityId(req.query.city);
+
+  if (req.query.options === '1') {
+    const areas = await Area.find(cityId ? { cityId } : {}, { _id: 0, id: 1, name: 1, cityId: 1 }).sort({ name: 1 }).lean();
+    return res.json({ areas });
   }
-  res.json({ areas, total, page, totalPages: Math.ceil(total / perPage) || 1 });
+
+  const { page, perPage } = pageArgs(req);
+  const base = { ...activeFilter(status) };
+  if (q) base.name = { $regex: esc(q.trim()), $options: 'i' };
+  if (featured === 'true') base.is_featured = true;
+  const match = cityId ? { ...base, cityId } : base;
+
+  const [rows, cityRows, cities] = await Promise.all([
+    Area.aggregate([
+      { $match: match },
+      {
+        $project: {
+          _id: 0, id: 1, name: 1, slug: 1, cityId: 1, isActive: 1, is_featured: 1, createdAt: 1, updatedAt: 1,
+          metaTitle: 1, metaDescription: 1,
+          seo: {
+            description: hasText('description'), overview: hasText('overview'), priceOverview: hasText('priceOverview'),
+            connectivity: hasText('connectivity'), metaTitle: hasText('metaTitle'), metaDescription: hasText('metaDescription'),
+          },
+          faqCount: { $size: { $ifNull: ['$faqs', []] } },
+        },
+      },
+    ]),
+    Area.aggregate([{ $match: base }, { $group: { _id: '$cityId', count: { $sum: 1 } } }]),
+    City.find({}, { _id: 0, id: 1, name: 1, slug: 1 }).sort({ name: 1 }).lean(),
+  ]);
+
+  const ids = rows.map((a) => a.id);
+  const [propRows, socRows] = await Promise.all([
+    Property.aggregate([
+      { $match: { areaId: { $in: ids } } },
+      { $group: { _id: '$areaId', total: { $sum: 1 }, active: { $sum: { $cond: [{ $eq: ['$status', 'active'] }, 1, 0] } } } },
+    ]),
+    Society.aggregate([{ $match: { areaId: { $in: ids } } }, { $group: { _id: '$areaId', count: { $sum: 1 } } }]),
+  ]);
+  const propMap = Object.fromEntries(propRows.map((r) => [r._id, r]));
+  const socMap = Object.fromEntries(socRows.map((r) => [r._id, r.count]));
+  const cityMap = Object.fromEntries(cities.map((c) => [c.id, c]));
+  for (const a of rows) {
+    a.cityName = cityMap[a.cityId]?.name || '';
+    a.citySlug = cityMap[a.cityId]?.slug || '';
+    a.propertyCount = propMap[a.id]?.total || 0;
+    a.activePropertyCount = propMap[a.id]?.active || 0;
+    a.societyCount = socMap[a.id] || 0;
+    a.seoScore = Object.values(a.seo).filter(Boolean).length + (a.faqCount > 0 ? 1 : 0); // out of 7
+  }
+  const SORTERS = {
+    name: (x, y) => x.name.localeCompare(y.name),
+    properties: (x, y) => y.propertyCount - x.propertyCount || x.name.localeCompare(y.name),
+    societies: (x, y) => y.societyCount - x.societyCount || x.name.localeCompare(y.name),
+    updated: (x, y) => String(y.updatedAt || y.createdAt || '').localeCompare(String(x.updatedAt || x.createdAt || '')),
+    seo: (x, y) => x.seoScore - y.seoScore || y.propertyCount - x.propertyCount,
+  };
+  rows.sort(SORTERS[sort] || SORTERS.name);
+
+  const total = rows.length;
+  const cityCounts = Object.fromEntries(cityRows.map((r) => [r._id, r.count]));
+  cityCounts.all = cityRows.reduce((s, r) => s + r.count, 0);
+  res.json({
+    areas: rows.slice((page - 1) * perPage, page * perPage),
+    total, page, perPage, totalPages: Math.ceil(total / perPage) || 1,
+    cities, cityCounts,
+  });
+};
+
+// POST /admin/areas/set-active/:areaId { active: true|false }
+exports.setAreaActive = async (req, res) => {
+  const active = (req.body || {}).active === true;
+  const r = await Area.updateOne({ id: req.params.areaId }, { $set: { isActive: active, updatedAt: nowIso() } });
+  if (!r.matchedCount) return res.status(404).json({ error: 'Area not found' });
+  res.json({ success: true, isActive: active });
 };
 
 exports.addArea = async (req, res) => {
@@ -444,38 +670,95 @@ function parsePriceRange(text) {
   return [Math.min(...parsed), Math.max(...parsed)];
 }
 
+// GET /admin/societies?q=&city=&area=&type=residential|commercial|mixed&status=&featured=true&sort=name|newest|updated&page=&per_page=
+// 16k+ societies: paged and sorted in MongoDB. Long text fields are reduced to "filled in?" flags.
 exports.listSocietiesAdmin = async (req, res) => {
-  const page = parseInt(req.query.page, 10) || 1;
-  const q = req.query.q || '';
-  const perPage = 20;
-  const query = {};
-  if (q) query.name = { $regex: esc(q), $options: 'i' };
-  const [total, societies] = await Promise.all([
-    Society.countDocuments(query),
-    Society.find(query, { _id: 0 }).sort({ name: 1 }).skip((page - 1) * perPage).limit(perPage).lean(),
+  const { q = '', area = '', type = '', status = '', featured = '', sort = 'name' } = req.query;
+  const { page, perPage } = pageArgs(req);
+  const cityId = await resolveCityId(req.query.city);
+
+  const base = { ...activeFilter(status) };
+  if (q) {
+    const rx = { $regex: esc(q.trim()), $options: 'i' };
+    base.$or = [{ name: rx }, { builderName: rx }, { reraNumber: rx }];
+  }
+  if (cityId) base.cityId = cityId;
+  if (area) base.areaId = area;
+  if (featured === 'true') base.is_featured = true;
+  // Older rows have no project_type and count as residential.
+  const typeMatch = type === 'residential' ? { project_type: { $in: ['residential', '', null] } } : type ? { project_type: type } : {};
+  const match = { ...base, ...typeMatch };
+  const SORTS = { name: { name: 1 }, newest: { createdAt: -1, name: 1 }, updated: { updatedAt: -1, name: 1 } };
+
+  const [total, societies, typeRows] = await Promise.all([
+    Society.countDocuments(match),
+    Society.aggregate([
+      { $match: match },
+      { $sort: SORTS[sort] || SORTS.name },
+      { $skip: (page - 1) * perPage },
+      { $limit: perPage },
+      {
+        $project: {
+          _id: 0, id: 1, name: 1, slug: 1, areaId: 1, cityId: 1, project_type: 1, builderName: 1, reraNumber: 1,
+          totalUnits: 1, configuration: 1, priceRange: 1, possessionDate: 1, is_featured: 1, isActive: 1,
+          createdAt: 1, updatedAt: 1, metaTitle: 1, metaDescription: 1,
+          images: { $slice: [{ $ifNull: ['$images', []] }, 6] },
+          imageCount: { $size: { $ifNull: ['$images', []] } },
+          amenities: { $slice: [{ $ifNull: ['$amenities', []] }, 12] },
+          amenityCount: { $size: { $ifNull: ['$amenities', []] } },
+          hasBrochure: hasText('brochureUrl'),
+          seo: {
+            description: hasText('description'), overview: hasText('overview'), location: hasText('location_advantages'),
+            metaTitle: hasText('metaTitle'), metaDescription: hasText('metaDescription'),
+          },
+          faqCount: { $size: { $ifNull: ['$faqs', []] } },
+        },
+      },
+    ]).allowDiskUse(true),
+    Society.aggregate([
+      { $match: base },
+      { $group: { _id: { $ifNull: ['$project_type', 'residential'] }, count: { $sum: 1 } } },
+    ]),
   ]);
+
   const areaIds = [...new Set(societies.map((s) => s.areaId).filter(Boolean))];
-  const cityIds = [...new Set(societies.map((s) => s.cityId).filter(Boolean))];
-  const [areas, cities] = await Promise.all([
-    Area.find({ id: { $in: areaIds } }, { _id: 0 }).lean(),
-    City.find({ id: { $in: cityIds } }, { _id: 0 }).lean(),
+  const [areas, cities, counts] = await Promise.all([
+    Area.find({ id: { $in: areaIds } }, { _id: 0, id: 1, name: 1, slug: 1 }).lean(),
+    City.find({}, { _id: 0, id: 1, name: 1, slug: 1 }).sort({ name: 1 }).lean(),
+    Property.aggregate([
+      { $match: { societyId: { $in: societies.map((s) => s.id) } } },
+      { $group: { _id: '$societyId', total: { $sum: 1 }, active: { $sum: { $cond: [{ $eq: ['$status', 'active'] }, 1, 0] } } } },
+    ]),
   ]);
   const areaMap = Object.fromEntries(areas.map((a) => [a.id, a]));
   const cityMap = Object.fromEntries(cities.map((c) => [c.id, c]));
-  const socIds = societies.map((s) => s.id);
-  const counts = await Property.aggregate([
-    { $match: { societyId: { $in: socIds } } },
-    { $group: { _id: '$societyId', count: { $sum: 1 } } },
-  ]);
-  const countMap = Object.fromEntries(counts.map((c) => [c._id, c.count]));
+  const countMap = Object.fromEntries(counts.map((c) => [c._id, c]));
   for (const s of societies) {
+    s.project_type = s.project_type || 'residential';
     s.areaName = areaMap[s.areaId]?.name || '';
+    s.areaSlug = areaMap[s.areaId]?.slug || '';
     s.cityName = cityMap[s.cityId]?.name || '';
-    s.citySlug = cityMap[s.cityId]?.slug || 'ahmedabad';
-    s.areaSlug = areaMap[s.areaId]?.slug || 'unknown';
-    s.propertyCount = countMap[s.id] || 0;
+    s.citySlug = cityMap[s.cityId]?.slug || '';
+    s.propertyCount = countMap[s.id]?.total || 0;
+    s.activePropertyCount = countMap[s.id]?.active || 0;
+    s.seoScore = Object.values(s.seo).filter(Boolean).length + (s.faqCount > 0 ? 1 : 0); // out of 6
   }
-  res.json({ societies, total, page, totalPages: Math.ceil(total / perPage) || 1 });
+  const typeCounts = {};
+  for (const r of typeRows) {
+    const k = r._id === '' ? 'residential' : r._id;
+    typeCounts[k] = (typeCounts[k] || 0) + r.count;
+  }
+  typeCounts.all = typeRows.reduce((t, r) => t + r.count, 0);
+
+  res.json({ societies, total, page, perPage, totalPages: Math.ceil(total / perPage) || 1, cities, typeCounts });
+};
+
+// POST /admin/societies/set-active/:societyId { active: true|false }
+exports.setSocietyActive = async (req, res) => {
+  const active = (req.body || {}).active === true;
+  const r = await Society.updateOne({ id: req.params.societyId }, { $set: { isActive: active, updatedAt: nowIso() } });
+  if (!r.matchedCount) return res.status(404).json({ error: 'Society not found' });
+  res.json({ success: true, isActive: active });
 };
 
 exports.addSociety = async (req, res) => {
@@ -632,15 +915,33 @@ exports.listCitiesAdmin = async (req, res) => {
     City.find(query, { _id: 0 }).sort({ name: 1 }).skip((page - 1) * perPage).limit(perPage).lean(),
   ]);
   const cityIds = cities.map((c) => c.id);
-  const [propCounts, areaCounts] = await Promise.all([
-    Property.aggregate([{ $match: { cityId: { $in: cityIds } } }, { $group: { _id: '$cityId', count: { $sum: 1 } } }]),
-    Area.aggregate([{ $match: { cityId: { $in: cityIds } } }, { $group: { _id: '$cityId', count: { $sum: 1 } } }]),
+  const [propCounts, areaCounts, socCounts] = await Promise.all([
+    Property.aggregate([
+      { $match: { cityId: { $in: cityIds } } },
+      {
+        $group: {
+          _id: '$cityId', count: { $sum: 1 },
+          active: { $sum: { $cond: [{ $eq: ['$status', 'active'] }, 1, 0] } },
+          rent: { $sum: { $cond: [{ $and: [{ $eq: ['$status', 'active'] }, { $eq: ['$transactionType', 'rent'] }] }, 1, 0] } },
+        },
+      },
+    ]),
+    Area.aggregate([
+      { $match: { cityId: { $in: cityIds } } },
+      { $group: { _id: '$cityId', count: { $sum: 1 }, featured: { $sum: { $cond: ['$is_featured', 1, 0] } } } },
+    ]),
+    Society.aggregate([{ $match: { cityId: { $in: cityIds } } }, { $group: { _id: '$cityId', count: { $sum: 1 } } }]),
   ]);
-  const propMap = Object.fromEntries(propCounts.map((c) => [c._id, c.count]));
-  const areaMap = Object.fromEntries(areaCounts.map((c) => [c._id, c.count]));
+  const propMap = Object.fromEntries(propCounts.map((c) => [c._id, c]));
+  const areaMap = Object.fromEntries(areaCounts.map((c) => [c._id, c]));
+  const socMap = Object.fromEntries(socCounts.map((c) => [c._id, c.count]));
   for (const c of cities) {
-    c.propertyCount = propMap[c.id] || 0;
-    c.areaCount = areaMap[c.id] || 0;
+    c.propertyCount = propMap[c.id]?.count || 0;
+    c.activePropertyCount = propMap[c.id]?.active || 0;
+    c.rentCount = propMap[c.id]?.rent || 0;
+    c.areaCount = areaMap[c.id]?.count || 0;
+    c.featuredAreaCount = areaMap[c.id]?.featured || 0;
+    c.societyCount = socMap[c.id] || 0;
   }
   res.json({ cities, total, page, totalPages: Math.ceil(total / perPage) || 1 });
 };
@@ -658,33 +959,93 @@ exports.addCity = async (req, res) => {
 };
 
 // ==================== INQUIRIES ====================
+// Lead follow-up state, set from the admin Inquiries page. Inquiries saved before this field
+// existed have none and count as "new".
+const INQUIRY_STATUSES = ['new', 'contacted', 'closed'];
+const inquiryStatusFilter = (s) => (s === 'new' ? { status: { $nin: ['contacted', 'closed'] } } : { status: s });
+
+// GET /admin/inquiries?q=&status=&range=1d|7d|30d&type=property|general&verified=true|false&page=&per_page=
 exports.listInquiries = async (req, res) => {
+  const { q = '', status = '', range = '', type = '', verified = '' } = req.query;
   const page = parseInt(req.query.page, 10) || 1;
-  const perPage = 30;
-  const [total, inquiries] = await Promise.all([
-    Inquiry.countDocuments({}),
-    Inquiry.find({}, { _id: 0 }).sort({ createdAt: -1 }).skip((page - 1) * perPage).limit(perPage).lean(),
+  const perPage = Math.min(100, Math.max(10, parseInt(req.query.per_page, 10) || 50));
+
+  const base = {};
+  if (q) {
+    const rx = { $regex: esc(q.trim()), $options: 'i' };
+    base.$or = [{ name: rx }, { phone: rx }, { email: rx }, { propertyId: rx }];
+  }
+  const days = { '1d': 1, '7d': 7, '30d': 30 }[range];
+  if (days) base.createdAt = { $gte: new Date(Date.now() - days * DAY).toISOString() };
+  if (type === 'property') base.propertyId = { $nin: ['', null] };
+  else if (type === 'general') base.propertyId = { $in: ['', null] };
+  if (verified === 'true') base.phoneVerified = true;
+  else if (verified === 'false') base.phoneVerified = { $ne: true };
+  const filters = INQUIRY_STATUSES.includes(status) ? { ...base, ...inquiryStatusFilter(status) } : base;
+
+  const [total, inquiries, statusRows] = await Promise.all([
+    Inquiry.countDocuments(filters),
+    Inquiry.find(filters, { _id: 0 }).sort({ createdAt: -1 }).skip((page - 1) * perPage).limit(perPage).lean(),
+    // Tab counts: every filter except status.
+    Inquiry.aggregate([
+      { $match: base },
+      { $group: { _id: { $cond: [{ $in: ['$status', ['contacted', 'closed']] }, '$status', 'new'] }, count: { $sum: 1 } } },
+    ]),
   ]);
 
-  // Names the property each lead is about, so the team knows what to call back about.
+  // The property each lead is about, so the team knows what to call back about.
   const propertyIds = [...new Set(inquiries.map((i) => i.propertyId).filter(Boolean))];
-  const properties = propertyIds.length
-    ? await Property.find({ propertyId: { $in: propertyIds } }, { _id: 0, propertyId: 1, slug: 1, premiseName: 1, propertyType: 1, bhk: 1 }).lean()
-    : [];
-  const byId = new Map(properties.map((p) => [p.propertyId, p]));
-  const withProperty = inquiries.map((i) => {
-    const p = byId.get(i.propertyId);
-    const name = p ? [p.bhk ? `${p.bhk} BHK` : '', p.propertyType, p.premiseName].filter(Boolean).join(' ') : '';
-    return { ...i, propertyName: name || i.propertyId || 'General enquiry', propertySlug: p?.slug || '' };
-  });
+  const phones = [...new Set(inquiries.map((i) => i.phone).filter(Boolean))];
+  const [properties, phoneRows] = await Promise.all([
+    propertyIds.length
+      ? Property.find({ propertyId: { $in: propertyIds } }, {
+        _id: 0, propertyId: 1, slug: 1, premiseName: 1, propertyType: 1, bhk: 1, sqft: 1, price: 1, category: 1,
+        transactionType: 1, areaId: 1, cityId: 1, listingType: 1, status: 1, photos: { $slice: 1 }, contactName: 1, contactPhone: 1,
+      }).lean()
+      : [],
+    // How many inquiries each number has sent in total ("repeat lead").
+    phones.length
+      ? Inquiry.aggregate([{ $match: { phone: { $in: phones } } }, { $group: { _id: '$phone', count: { $sum: 1 } } }])
+      : [],
+  ]);
+  const [areas, cities] = await Promise.all([
+    Area.find({ id: { $in: [...new Set(properties.map((p) => p.areaId).filter(Boolean))] } }, { _id: 0, id: 1, name: 1 }).lean(),
+    City.find({ id: { $in: [...new Set(properties.map((p) => p.cityId).filter(Boolean))] } }, { _id: 0, id: 1, name: 1 }).lean(),
+  ]);
+  const areaMap = Object.fromEntries(areas.map((a) => [a.id, a.name]));
+  const cityMap = Object.fromEntries(cities.map((c) => [c.id, c.name]));
+  const byId = new Map(properties.map((p) => [p.propertyId, { ...p, areaName: areaMap[p.areaId] || '', cityName: cityMap[p.cityId] || '' }]));
+  const phoneCount = Object.fromEntries(phoneRows.map((r) => [r._id, r.count]));
 
-  res.json({ inquiries: withProperty, total, page, totalPages: Math.ceil(total / perPage) || 1 });
+  const statusCounts = Object.fromEntries(statusRows.map((r) => [r._id, r.count]));
+  statusCounts.all = statusRows.reduce((s, r) => s + r.count, 0);
+
+  res.json({
+    inquiries: inquiries.map((i) => ({
+      ...i,
+      status: INQUIRY_STATUSES.includes(i.status) ? i.status : 'new',
+      property: byId.get(i.propertyId) || null,
+      phoneInquiries: phoneCount[i.phone] || 1,
+    })),
+    total, page, perPage,
+    totalPages: Math.ceil(total / perPage) || 1,
+    statusCounts,
+  });
+};
+
+// POST /admin/inquiries/:id/status { status: 'new' | 'contacted' | 'closed' }
+exports.setInquiryStatus = async (req, res) => {
+  const status = String((req.body || {}).status || '');
+  if (!INQUIRY_STATUSES.includes(status)) return res.status(400).json({ error: 'Status must be new, contacted or closed' });
+  const r = await Inquiry.updateOne({ id: req.params.id }, { $set: { status, statusUpdatedAt: nowIso() } });
+  if (!r.matchedCount) return res.status(404).json({ error: 'Inquiry not found' });
+  res.json({ success: true, status });
 };
 
 exports.exportInquiries = async (req, res) => {
   const inquiries = await Inquiry.find({}, { _id: 0 }).sort({ createdAt: -1 }).lean();
-  const headers = ['Property ID', 'Name', 'Phone', 'Email', 'Message', 'Budget', 'Visit Date', 'Created At'];
-  const rows = inquiries.map((i) => [i.propertyId, i.name, i.phone, i.email, i.message, i.budget, i.visitDate, i.createdAt]);
+  const headers = ['Property ID', 'Name', 'Phone', 'Phone verified', 'Email', 'Message', 'Budget', 'Visit Date', 'Status', 'Created At'];
+  const rows = inquiries.map((i) => [i.propertyId, i.name, i.phone, i.phoneVerified ? 'yes' : 'no', i.email, i.message, i.budget, i.visitDate, INQUIRY_STATUSES.includes(i.status) ? i.status : 'new', i.createdAt]);
   res.setHeader('Content-Type', 'text/csv');
   res.setHeader('Content-Disposition', 'attachment; filename=inquiries.csv');
   res.write(`${headers.join(',')}\n`);
@@ -1115,12 +1476,28 @@ const SITE_PAGES = [
   { slug: 'contact', label: 'Contact Us', url: '/contact/' },
 ];
 
+// One query for all site pages. Sends a short plain-text preview and "filled in?" facts, not the HTML.
 exports.listPages = async (req, res) => {
-  const pages = [];
-  for (const p of SITE_PAGES) {
-    const doc = await Page.findOne({ slug: p.slug }, { _id: 0 }).lean();
-    pages.push({ ...p, updated_at: doc ? doc.updated_at : '' });
-  }
+  const docs = await Page.find({ slug: { $in: SITE_PAGES.map((p) => p.slug) } }, { _id: 0 }).lean();
+  const bySlug = Object.fromEntries(docs.map((d) => [d.slug, d]));
+  const pages = SITE_PAGES.map((p) => {
+    const d = bySlug[p.slug] || {};
+    const text = String(d.content || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+    let schemaType = '';
+    try { schemaType = d.custom_schema ? [].concat(JSON.parse(d.custom_schema)).map((s) => s['@type']).filter(Boolean).join(', ') : ''; } catch (e) { schemaType = ''; }
+    return {
+      ...p,
+      saved: !!bySlug[p.slug],
+      updated_at: d.updated_at || '',
+      page_title: d.page_title || '',
+      meta_title: d.meta_title || '',
+      meta_description: d.meta_description || '',
+      hasSchema: !!(d.custom_schema || '').trim(),
+      schemaType,
+      words: text ? text.split(' ').length : 0,
+      preview: text.slice(0, 420),
+    };
+  });
   res.json(pages);
 };
 
@@ -1212,9 +1589,38 @@ exports.deleteRedirect = async (req, res) => {
 };
 
 // ==================== BLOG (admin) ====================
+// The list never sends `content`: one post with pasted base64 images was 4.5 MB, and returning it
+// made this page take 5–45 s. The word count (for read time) is measured inside MongoDB instead.
 exports.listBlogAdmin = async (req, res) => {
-  const posts = await BlogPost.find({}, { _id: 0 }).sort({ createdAt: -1 }).limit(100).lean();
-  res.json(posts);
+  const posts = await BlogPost.aggregate([
+    { $sort: { createdAt: -1 } },
+    { $limit: 500 },
+    {
+      $addFields: {
+        words: { $size: { $split: [{ $trim: { input: { $ifNull: ['$content', ''] } } }, ' '] } },
+      },
+    },
+    { $project: { _id: 0, content: 0 } },
+  ]);
+  const statusCounts = { all: posts.length, published: 0, draft: 0 };
+  for (const p of posts) {
+    p.status = p.status === 'published' ? 'published' : 'draft';
+    statusCounts[p.status] += 1;
+    p.readTime = Math.max(1, Math.round(p.words / 200));
+  }
+  res.json({ posts, statusCounts });
+};
+
+// POST /admin/blog/status/:postId { status: 'published' | 'draft' }
+exports.setBlogStatus = async (req, res) => {
+  const status = (req.body || {}).status === 'published' ? 'published' : 'draft';
+  const post = await BlogPost.findOne({ id: req.params.postId }, { _id: 0, publishedAt: 1 }).lean();
+  if (!post) return res.status(404).json({ error: 'Post not found' });
+  const now = nowIso();
+  const set = { status, updatedAt: now };
+  if (status === 'published' && !post.publishedAt) set.publishedAt = now;
+  await BlogPost.updateOne({ id: req.params.postId }, { $set: set });
+  res.json({ success: true, status, publishedAt: set.publishedAt || post.publishedAt || '' });
 };
 
 exports.getBlogForEdit = async (req, res) => {

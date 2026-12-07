@@ -5,6 +5,10 @@ const PlanPricing = require('../models/PlanPricing');
 const PromoCode = require('../models/PromoCode');
 const SubscriptionOrder = require('../models/SubscriptionOrder');
 const PaidUser = require('../models/PaidUser');
+const WebUser = require('../models/WebUser');
+const Property = require('../models/Property');
+const City = require('../models/City');
+const Requirement = require('../models/Requirement');
 const { ensureWallet, creditBalance, planCredits } = require('../services/creditService');
 const Subscription = require('../models/Subscription');
 const razorpay = require('../services/razorpay');
@@ -575,47 +579,317 @@ exports.mySubscription = async (req, res) => {
 
 const esc = (v) => String(v).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// GET /admin/paid-users?status=all|active|expired&q=&page= -> subscriptions with totals.
+// ---------- Admin > Paid Users: one row per paying user (by phone) ----------
+// A user's stage comes from the end date of their latest plan:
+//   active    plan running, more than EXPIRING_DAYS left
+//   expiring  plan running, EXPIRING_DAYS or fewer left ("upcoming expiry")
+//   grace     no running plan, ended GRACE_DAYS or fewer ago (time to win them back)
+//   expired   ended GRACE_DAYS..CHURN_DAYS ago
+//   churned   ended more than CHURN_DAYS ago without buying again
+const EXPIRING_DAYS = 7;
+const GRACE_DAYS = 7;
+const CHURN_DAYS = 30;
+const STAGES = ['active', 'expiring', 'grace', 'expired', 'churned'];
+
+function stageOf(expiresAt, now) {
+  const left = (new Date(expiresAt).getTime() - now) / DAY_MS;
+  if (left > EXPIRING_DAYS) return 'active';
+  if (left > 0) return 'expiring';
+  if (left > -GRACE_DAYS) return 'grace';
+  if (left > -CHURN_DAYS) return 'expired';
+  return 'churned';
+}
+
+// A paying user's city. Accounts store none, so it is read from what they did: the city most of
+// the properties they unlocked contacts for are in, else the city of their latest requirement.
+// Returns Map(phone -> city name); users with neither are left out ("Unknown").
+async function userCities(phones) {
+  const out = new Map();
+  if (!phones.length) return out;
+  const [wallets, cities] = await Promise.all([
+    PaidUser.find({ phone: { $in: phones } }, { _id: 0, phone: 1, 'unlockedProperties.propertyId': 1 }).lean(),
+    City.find({}, { _id: 0, id: 1, name: 1 }).lean(),
+  ]);
+  const cityName = Object.fromEntries(cities.map((c) => [c.id, c.name]));
+  const ids = [...new Set(wallets.flatMap((w) => (w.unlockedProperties || []).map((u) => u.propertyId)))];
+  const props = ids.length ? await Property.find({ propertyId: { $in: ids } }, { _id: 0, propertyId: 1, cityId: 1 }).lean() : [];
+  const propCity = Object.fromEntries(props.map((p) => [p.propertyId, cityName[p.cityId]]));
+  for (const w of wallets) {
+    const tally = {};
+    for (const u of w.unlockedProperties || []) {
+      const c = propCity[u.propertyId];
+      if (c) tally[c] = (tally[c] || 0) + 1;
+    }
+    const top = Object.entries(tally).sort((a, b) => b[1] - a[1])[0];
+    if (top) out.set(w.phone, top[0]);
+  }
+  const rest = phones.filter((p) => !out.has(p));
+  if (rest.length) {
+    const reqs = await Requirement.find({ phone: { $in: rest }, city: { $gt: '' } }, { _id: 0, phone: 1, city: 1, createdAt: 1 }).sort({ createdAt: -1 }).lean();
+    for (const r of reqs) {
+      if (!out.has(r.phone)) out.set(r.phone, cityName[r.city] || r.city.charAt(0).toUpperCase() + r.city.slice(1));
+    }
+  }
+  return out;
+}
+
+const dayStart = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d || '') ? `${d}T00:00:00.000Z` : '');
+const dayEnd = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d || '') ? `${d}T23:59:59.999Z` : '');
+
+// GET /admin/paid-users?stage=&q=&plan=&created_from=&created_to=&expires_from=&expires_to=&sort=&page=
+// created_* filter on the user's first purchase, expires_* on their latest plan's end date.
+// sort: recent (latest purchase) | expiring (soonest end first) | spent | oldest.
 exports.paidUsers = async (req, res) => {
   await backfillSubscriptions();
-  const nowIso = new Date().toISOString();
+  const now = Date.now();
   const perPage = 25;
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
-  const status = ['active', 'expired'].includes(req.query.status) ? req.query.status : 'all';
-  const q = str(req.query.q, 60);
+  const stage = STAGES.includes(req.query.stage) ? req.query.stage : '';
+  const q = str(req.query.q, 60).toLowerCase();
+  const plan = str(req.query.plan, 64);
+  const cFrom = dayStart(req.query.created_from); const cTo = dayEnd(req.query.created_to);
+  const eFrom = dayStart(req.query.expires_from); const eTo = dayEnd(req.query.expires_to);
 
-  const query = {};
-  if (status === 'active') query.expires_at = { $gt: nowIso };
-  if (status === 'expired') query.expires_at = { $lte: nowIso };
-  if (q) {
-    const rx = { $regex: esc(q), $options: 'i' };
-    query.$or = [{ phone: rx }, { name: rx }, { planName: rx }, { planCode: rx }, { promoCode: rx }];
+  // Every user with their purchases summed up (a few thousand at most, so filtered in memory).
+  const grouped = await Subscription.aggregate([
+    { $sort: { start_at: -1 } },
+    {
+      $group: {
+        _id: '$phone',
+        name: { $first: '$name' },
+        userId: { $first: '$userId' },
+        plans: { $sum: 1 },
+        months: { $sum: '$months' },
+        spent: { $sum: '$amount' },
+        firstPurchase: { $min: '$start_at' },
+        lastPurchase: { $max: '$start_at' },
+        expiresAt: { $max: '$expires_at' },
+        planList: { $addToSet: { id: '$planId', name: '$planName' } },
+        latestPlan: { $first: '$planName' },
+        creditsLeft: { $sum: { $cond: [{ $gt: ['$expires_at', new Date(now).toISOString()] }, '$credits_left', 0] } },
+      },
+    },
+  ]);
+
+  const cityMap = await userCities(grouped.map((g) => g._id));
+  const city = str(req.query.city, 60);
+  const counts = { all: grouped.length, active: 0, expiring: 0, grace: 0, expired: 0, churned: 0 };
+  const plansSeen = new Map();
+  let rows = grouped.map((g) => {
+    const s = stageOf(g.expiresAt, now);
+    counts[s] += 1;
+    g.planList.forEach((p) => plansSeen.set(p.id, p.name));
+    return {
+      phone: g._id, name: g.name || '', userId: g.userId || '', plans: g.plans, months: g.months, spent: g.spent,
+      firstPurchase: g.firstPurchase, lastPurchase: g.lastPurchase, expiresAt: g.expiresAt, latestPlan: g.latestPlan,
+      planIds: g.planList.map((p) => p.id), creditsLeft: g.creditsLeft, stage: s, city: cityMap.get(g._id) || '',
+      daysLeft: Math.ceil((new Date(g.expiresAt).getTime() - now) / DAY_MS),
+    };
+  });
+
+  rows = rows.filter((r) => (!stage || r.stage === stage)
+    && (!plan || r.planIds.includes(plan))
+    && (!city || (city === 'unknown' ? !r.city : r.city === city))
+    && (!q || `${r.name} ${r.phone} ${r.latestPlan}`.toLowerCase().includes(q))
+    && (!cFrom || r.firstPurchase >= cFrom) && (!cTo || r.firstPurchase <= cTo)
+    && (!eFrom || r.expiresAt >= eFrom) && (!eTo || r.expiresAt <= eTo));
+  const SORTS = {
+    recent: (a, b) => b.lastPurchase.localeCompare(a.lastPurchase),
+    oldest: (a, b) => a.firstPurchase.localeCompare(b.firstPurchase),
+    expiring: (a, b) => a.expiresAt.localeCompare(b.expiresAt),
+    spent: (a, b) => b.spent - a.spent || b.lastPurchase.localeCompare(a.lastPurchase),
+  };
+  rows.sort(SORTS[req.query.sort] || SORTS.recent);
+
+  const total = rows.length;
+  const items = rows.slice((page - 1) * perPage, page * perPage);
+  const phones = items.map((r) => r.phone);
+  const users = await WebUser.find({ phone: { $in: phones } }, { _id: 0, phone: 1, email: 1, createdAt: 1, lastLogin: 1, status: 1 }).lean();
+  const userMap = Object.fromEntries(users.map((u) => [u.phone, u]));
+  for (const r of items) {
+    const u = userMap[r.phone] || {};
+    r.email = u.email || '';
+    r.joinedAt = u.createdAt || '';
+    r.lastLogin = u.lastLogin || '';
+    r.blocked = u.status === 'blocked';
+    delete r.planIds;
   }
 
   const monthStart = new Date();
   monthStart.setDate(1);
   monthStart.setHours(0, 0, 0, 0);
-  const [total, items, active, expired, users, revenue, revenueMonth] = await Promise.all([
-    Subscription.countDocuments(query),
-    Subscription.find(query, { _id: 0 }).sort({ start_at: -1 }).skip((page - 1) * perPage).limit(perPage).lean(),
-    Subscription.countDocuments({ expires_at: { $gt: nowIso } }),
-    Subscription.countDocuments({ expires_at: { $lte: nowIso } }),
-    Subscription.distinct('phone', { expires_at: { $gt: nowIso } }),
+  const [revenue, revenueMonth] = await Promise.all([
     Subscription.aggregate([{ $group: { _id: null, sum: { $sum: '$amount' } } }]),
     Subscription.aggregate([{ $match: { start_at: { $gte: monthStart.toISOString() } } }, { $group: { _id: null, sum: { $sum: '$amount' } } }]),
   ]);
+
   res.json({
-    items: items.map((x) => withStatus(x)),
-    total,
-    page,
-    pages: Math.max(1, Math.ceil(total / perPage)),
-    stats: {
-      active,
-      expired,
-      activeUsers: users.length,
-      revenue: revenue[0]?.sum || 0,
-      revenueMonth: revenueMonth[0]?.sum || 0,
+    items, total, page, perPage, pages: Math.max(1, Math.ceil(total / perPage)), counts,
+    plans: [...plansSeen].map(([id, name]) => ({ id, name })).filter((p) => p.id).sort((a, b) => a.name.localeCompare(b.name)),
+    cities: [...new Set(cityMap.values())].sort(),
+    stats: { revenue: revenue[0]?.sum || 0, revenueMonth: revenueMonth[0]?.sum || 0 },
+    rules: { expiringDays: EXPIRING_DAYS, graceDays: GRACE_DAYS, churnDays: CHURN_DAYS },
+  });
+};
+
+// GET /admin/paid-users/dashboard?from=YYYY-MM-DD&to=YYYY-MM-DD&plan=<planId>&city=<name|unknown>
+// Days are India time. Range figures cover purchases made in [from, to]; "now" figures (stages,
+// expiring list) are about today, limited by plan and city only. Default range: the last 30 days.
+const IST_MS = 5.5 * 60 * 60 * 1000;
+const istDay = (ms) => new Date(ms + IST_MS).toISOString().slice(0, 10);
+const istStart = (d) => Date.parse(`${d}T00:00:00+05:30`);
+
+exports.paidUsersDashboard = async (req, res) => {
+  await backfillSubscriptions();
+  const now = Date.now();
+  const plan = str(req.query.plan, 64);
+  const city = str(req.query.city, 60);
+
+  const all = await Subscription.find({}, {
+    _id: 0, id: 1, phone: 1, name: 1, planId: 1, planName: 1, months: 1, amount: 1, price: 1,
+    promoCode: 1, start_at: 1, expires_at: 1, credits: 1, credits_used: 1,
+  }).sort({ start_at: 1 }).lean();
+  const cityMap = await userCities([...new Set(all.map((s) => s.phone))]);
+  const cityOf = (phone) => cityMap.get(phone) || '';
+
+  const firstPurchase = all.length ? Date.parse(all[0].start_at) : now;
+  const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || '');
+  const to = isDay(req.query.to) ? req.query.to : istDay(now);
+  const from = req.query.range === 'all' ? istDay(firstPurchase) : isDay(req.query.from) ? req.query.from : istDay(istStart(to) - 29 * DAY_MS);
+  const fromMs = istStart(from);
+  const toMs = istStart(to) + DAY_MS;
+  const spanDays = Math.max(1, Math.round((toMs - fromMs) / DAY_MS));
+
+  const scope = all.filter((s) => (!plan || s.planId === plan) && (!city || (city === 'unknown' ? !cityOf(s.phone) : cityOf(s.phone) === city)));
+  const inRange = (s, a, b) => { const t = Date.parse(s.start_at); return t >= a && t < b; };
+  const range = scope.filter((s) => inRange(s, fromMs, toMs));
+  const prev = scope.filter((s) => inRange(s, fromMs - spanDays * DAY_MS, fromMs));
+
+  // First purchase per phone over all time (to tell new customers from renewals).
+  const firstOf = new Map();
+  for (const s of all) if (!firstOf.has(s.phone)) firstOf.set(s.phone, s.id);
+  const sum = (list, f) => list.reduce((t, x) => t + (Number(f(x)) || 0), 0);
+  const kpis = (list) => {
+    const buyers = new Set(list.map((s) => s.phone));
+    const fresh = list.filter((s) => firstOf.get(s.phone) === s.id).length;
+    const revenue = sum(list, (s) => s.amount);
+    return {
+      revenue, plans: list.length, buyers: buyers.size, newCustomers: fresh, renewals: list.length - fresh,
+      avgOrder: list.length ? Math.round(revenue / list.length) : 0,
+      months: sum(list, (s) => s.months), promoDiscount: sum(list, (s) => Math.max(0, (s.price || 0) - (s.amount || 0))),
+    };
+  };
+
+  // Revenue over time: days up to ~2 months, weeks up to a year, months beyond.
+  const unit = spanDays <= 62 ? 'day' : spanDays <= 370 ? 'week' : 'month';
+  const keyOf = (ms) => {
+    const d = istDay(ms);
+    if (unit === 'day') return d;
+    if (unit === 'month') return `${d.slice(0, 7)}-01`;
+    const dt = new Date(`${d}T00:00:00Z`);
+    dt.setUTCDate(dt.getUTCDate() - ((dt.getUTCDay() + 6) % 7)); // Monday
+    return dt.toISOString().slice(0, 10);
+  };
+  const buckets = new Map();
+  for (let t = fromMs; t < toMs; t += DAY_MS) {
+    const k = keyOf(t);
+    if (!buckets.has(k)) buckets.set(k, { date: k, revenue: 0, plans: 0 });
+  }
+  for (const s of range) {
+    const b = buckets.get(keyOf(Date.parse(s.start_at)));
+    if (b) { b.revenue += s.amount || 0; b.plans += 1; }
+  }
+
+  const groupBy = (list, keyFn) => {
+    const m = new Map();
+    for (const s of list) {
+      const k = keyFn(s);
+      const g = m.get(k) || { key: k, plans: 0, revenue: 0, users: new Set() };
+      g.plans += 1; g.revenue += s.amount || 0; g.users.add(s.phone);
+      m.set(k, g);
+    }
+    return [...m.values()].map((g) => ({ ...g, users: g.users.size })).sort((a, b) => b.revenue - a.revenue || b.plans - a.plans);
+  };
+
+  // Now: each user's stage from their latest plan (within plan / city scope).
+  const latest = new Map();
+  for (const s of scope) if (!latest.has(s.phone) || s.expires_at > latest.get(s.phone).expires_at) latest.set(s.phone, s);
+  const stages = { active: 0, expiring: 0, grace: 0, expired: 0, churned: 0 };
+  for (const s of latest.values()) stages[stageOf(s.expires_at, now)] += 1;
+  const person = (s) => ({ phone: s.phone, name: s.name || '', planName: s.planName, city: cityOf(s.phone), expiresAt: s.expires_at, amount: s.amount, startAt: s.start_at, daysLeft: Math.ceil((Date.parse(s.expires_at) - now) / DAY_MS) });
+  const latestList = [...latest.values()];
+
+  res.json({
+    range: { from, to, days: spanDays, unit },
+    kpis: kpis(range),
+    previous: kpis(prev),
+    now: {
+      stages,
+      running: scope.filter((s) => Date.parse(s.expires_at) > now).length,
+      expiringSoon: latestList.filter((s) => stageOf(s.expires_at, now) === 'expiring').sort((a, b) => a.expires_at.localeCompare(b.expires_at)).slice(0, 8).map(person),
+      grace: latestList.filter((s) => stageOf(s.expires_at, now) === 'grace').sort((a, b) => b.expires_at.localeCompare(a.expires_at)).slice(0, 8).map(person),
     },
+    series: [...buckets.values()],
+    byPlan: groupBy(range, (s) => s.planName),
+    byCity: groupBy(range, (s) => cityOf(s.phone) || 'Unknown'),
+    byMonths: groupBy(range, (s) => s.months).sort((a, b) => a.key - b.key),
+    byPromo: groupBy(range.filter((s) => s.promoCode), (s) => s.promoCode).slice(0, 8),
+    recent: range.slice(-8).reverse().map(person),
+    filters: {
+      plans: [...new Map(all.map((s) => [s.planId, s.planName])).entries()].filter(([id]) => id).map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)),
+      cities: [...new Set(cityMap.values())].sort(),
+      hasUnknownCity: all.some((s) => !cityOf(s.phone)),
+      firstDay: istDay(firstPurchase),
+    },
+    rules: { expiringDays: EXPIRING_DAYS, graceDays: GRACE_DAYS, churnDays: CHURN_DAYS },
+  });
+};
+
+// GET /admin/paid-users/user/:phone -> the user's profile, wallet and every plan they bought
+// (newest first), each with its order's prices and Razorpay ids.
+exports.paidUserDetail = async (req, res) => {
+  const phone = str(req.params.phone, 20);
+  const now = Date.now();
+  const [subs, user, wallet] = await Promise.all([
+    Subscription.find({ phone }, { _id: 0 }).sort({ start_at: -1 }).lean(),
+    WebUser.findOne({ phone }, { _id: 0, name: 1, email: 1, createdAt: 1, lastLogin: 1, status: 1 }).lean(),
+    PaidUser.findOne({ phone }, { _id: 0, freeCredits: 1, unlockedProperties: 1 }).lean(),
+  ]);
+  if (!subs.length) return res.status(404).json({ error: 'No plans found for this user' });
+  const orders = await SubscriptionOrder.find({ id: { $in: subs.map((s) => s.orderId) } }, { _id: 0, id: 1, mrp: 1, price: 1, amount: 1, razorpayOrderId: 1, createdAt: 1 }).lean();
+  const orderMap = Object.fromEntries(orders.map((o) => [o.id, o]));
+  const plans = subs.map((s) => {
+    const o = orderMap[s.orderId] || {};
+    const original = o.mrp || s.price || s.amount;
+    return {
+      ...withStatus(s, now),
+      original,
+      discount: Math.max(0, original - s.amount),
+      razorpayOrderId: o.razorpayOrderId || '',
+    };
+  });
+  const latest = subs.reduce((m, s) => (s.expires_at > m ? s.expires_at : m), '');
+  res.json({
+    user: {
+      phone,
+      name: user?.name || subs[0].name || '',
+      email: user?.email || '',
+      joinedAt: user?.createdAt || '',
+      lastLogin: user?.lastLogin || '',
+      blocked: user?.status === 'blocked',
+      stage: stageOf(latest, now),
+      expiresAt: latest,
+      freeCredits: wallet?.freeCredits || 0,
+      unlocked: wallet?.unlockedProperties?.length || 0,
+    },
+    summary: {
+      plans: plans.length,
+      months: plans.reduce((t, p) => t + (p.months || 0), 0),
+      spent: plans.reduce((t, p) => t + (p.amount || 0), 0),
+      saved: plans.reduce((t, p) => t + p.discount, 0),
+      creditsLeft: plans.filter((p) => p.status === 'active').reduce((t, p) => t + (p.credits_left || 0), 0),
+    },
+    plans,
   });
 };
 

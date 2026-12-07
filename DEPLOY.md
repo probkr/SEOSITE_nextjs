@@ -36,12 +36,12 @@ cd probroker
 
 ## 3. Configure environment variables
 
-The API reads only `probroker-api/.env`. `.env.example` is a template that nothing reads at
-runtime. `.env` is gitignored, so `git pull` never creates, changes or deletes it: create it
-once on the server, and never commit it.
+The API reads only `probroker-api/.env`. It is gitignored, so it is not in the repo and
+`git pull` never creates, changes or deletes it. There is no template file: copy `.env` from a
+machine that already runs the API (the live server or a developer's computer), then edit it.
+Never commit it.
 
 ```bash
-cp probroker-api/.env.example probroker-api/.env
 nano probroker-api/.env
 ```
 

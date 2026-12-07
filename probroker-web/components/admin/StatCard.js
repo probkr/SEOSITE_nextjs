@@ -1,11 +1,17 @@
-import { BRAND_COLOR } from '@/brand-color';
+import AdminIcon from './AdminIcon';
 
-export default function StatCard({ icon, value, label, borderColor = BRAND_COLOR }) {
-  return (
-    <div className="bg-white rounded-lg shadow p-5 relative" style={{ borderLeft: `4px solid ${borderColor}` }}>
-      <span className="absolute top-4 right-4 text-2xl opacity-30">{icon}</span>
-      <div className="text-2xl font-extrabold text-gray-900">{value}</div>
-      <div className="text-xs text-gray-500 mt-0.5">{label}</div>
-    </div>
+// Quiet KPI tile: neutral icon, text inks only.
+export default function StatCard({ icon, value, label, sub, href }) {
+  const body = (
+    <>
+      <div className="flex items-center justify-between gap-3">
+        <div className="text-[13px] text-slate-500">{label}</div>
+        {icon && <span className="text-slate-400"><AdminIcon name={icon} className="w-[18px] h-[18px]" /></span>}
+      </div>
+      <div className="mt-2 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">{value}</div>
+      {sub && <div className="mt-1.5 text-xs text-slate-500">{sub}</div>}
+    </>
   );
+  const cls = 'block bg-white rounded-xl border border-slate-200 p-4';
+  return href ? <a href={href} className={`${cls} hover:border-slate-300`}>{body}</a> : <div className={cls}>{body}</div>;
 }

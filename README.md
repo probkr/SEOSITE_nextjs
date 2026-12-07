@@ -26,7 +26,7 @@ point both at real credentials and click through the admin CRUD + a few public p
 
 ## For your intern: getting this live
 
-1. **Backend first.** `cd probroker-api`, copy `.env.example` to `.env`, fill in your
+1. **Backend first.** `cd probroker-api`, copy `.env` from the live server or a teammate, check your
    real MongoDB Atlas URI (same DB as the old site — nothing to migrate), Cloudflare R2
    keys, SMS OTP provider key, and a random `SECRET_KEY`. `npm install && npm start`.
 2. **Frontend.** `cd probroker-web`, set `NEXT_PUBLIC_API_URL` to wherever the API is
