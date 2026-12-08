@@ -137,7 +137,8 @@ exports.getSocietyBySlug = async (req, res) => {
   if (!society) return res.status(404).json({ error: 'Society not found' });
   const area = await Area.findOne({ id: society.areaId }, { _id: 0 }).lean();
   const city = await City.findOne({ id: society.cityId }, { _id: 0 }).lean();
-  res.json({ ...society, area, city });
+  // citySlug/areaSlug are not stored on societies; the legacy /society/:slug/ redirect needs them.
+  res.json({ ...society, citySlug: city?.slug || '', areaSlug: area?.slug || '', area, city });
 };
 
 // ---------- Properties ----------
