@@ -398,7 +398,7 @@ export default async function HomePage() {
       {/* Dark navy panel (logo navy, primary-900) so this band stands apart from the white
           card rows around it. Glows drift slowly; cards and stats rise in on scroll (.reveal). */}
       <section className="container-px section-py">
-        <div className="relative isolate overflow-clip rounded-3xl bg-primary-900 px-5 py-7 sm:px-7 md:px-9 md:py-9">
+        <div className="relative isolate overflow-clip rounded-2xl sm:rounded-3xl bg-primary-900 px-4 py-6 sm:px-7 sm:py-7 md:px-9 md:py-9">
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10">
             <div className="absolute inset-0 bg-dot-grid [mask-image:radial-gradient(ellipse_at_top_left,black_20%,transparent_70%)]" />
             <div className="absolute -top-24 -left-20 h-64 w-64 rounded-full bg-primary/30 blur-3xl motion-safe:animate-blob" />
@@ -439,22 +439,25 @@ export default async function HomePage() {
               </dl>
             </div>
 
-            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {/* Phones: compact rows (icon beside the text, no number). sm and up: 2x2 cards. */}
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-3">
               {WHY_FEATURES.map((f, i) => (
                 <li key={f.title} className="reveal" style={{ '--reveal-i': i }}>
-                  <div className="group relative h-full overflow-hidden rounded-xl border border-white/10 bg-white/[0.04] p-4 transition-all duration-300 hover:-translate-y-1 hover:border-primary/40 hover:bg-white/[0.07] hover:shadow-[0_20px_50px_-15px_rgba(234,106,31,0.35)]">
+                  <div className="group relative flex h-full items-start gap-3 overflow-hidden rounded-xl border border-white/10 bg-white/[0.04] p-3 sm:block sm:p-4 transition-all duration-300 hover:-translate-y-1 hover:border-primary/40 hover:bg-white/[0.07] hover:shadow-[0_20px_50px_-15px_rgba(234,106,31,0.35)]">
                     {/* Light sweep across the card on hover. */}
                     <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/10 to-transparent opacity-0 transition-all duration-700 group-hover:left-[120%] group-hover:opacity-100" />
-                    <div className="flex items-start justify-between">
-                      <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-primary-400 to-primary-600 text-white shadow-lg shadow-primary/30 transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-6">
-                        <svg className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" aria-hidden="true">{f.icon}</svg>
+                    <div className="flex shrink-0 items-start justify-between">
+                      <div className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg bg-gradient-to-br from-primary-400 to-primary-600 text-white shadow-lg shadow-primary/30 transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-6">
+                        <svg className="h-4 w-4 sm:h-[18px] sm:w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" aria-hidden="true">{f.icon}</svg>
                       </div>
-                      <span aria-hidden="true" className="font-heading text-xl font-extrabold text-white/[0.07] transition-colors duration-300 group-hover:text-primary/30">
+                      <span aria-hidden="true" className="hidden sm:inline font-heading text-xl font-extrabold text-white/[0.07] transition-colors duration-300 group-hover:text-primary/30">
                         {String(i + 1).padStart(2, '0')}
                       </span>
                     </div>
-                    <h3 className="mt-3 text-[15px] font-bold font-heading !text-white leading-tight">{f.title}</h3>
-                    <p className="mt-1 text-[13px] text-gray-400 leading-snug">{f.text}</p>
+                    <div className="min-w-0">
+                      <h3 className="sm:mt-3 text-sm sm:text-[15px] font-bold font-heading !text-white leading-tight">{f.title}</h3>
+                      <p className="mt-0.5 sm:mt-1 text-xs sm:text-[13px] text-gray-400 leading-snug">{f.text}</p>
+                    </div>
                   </div>
                 </li>
               ))}
@@ -488,16 +491,17 @@ export default async function HomePage() {
         </div>
 
         {topSocieties.length > 0 && (
-          <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          // Phones show the top 5 in compact rows ("View all" has the rest); sm and up show all 8.
+          <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
             {topSocieties.map((s, i) => (
-              <li key={s.id} className="reveal" style={{ '--reveal-i': i % 4 }}>
+              <li key={s.id} className={`reveal ${i >= 5 ? 'hidden sm:block' : ''}`} style={{ '--reveal-i': i % 4 }}>
                 <Link
                   href={s.citySlug && s.areaSlug ? `/${s.citySlug}/${s.areaSlug}/${s.slug}` : '/societies/'}
-                  className="group relative flex items-center gap-3 overflow-clip rounded-xl border border-gray-100 bg-white py-5 pl-4 pr-4 shadow-card transition-all duration-300 hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-[0_14px_30px_-14px_rgba(234,106,31,0.45)]"
+                  className="group relative flex items-center gap-3 overflow-clip rounded-xl border border-gray-100 bg-white px-3 py-3 sm:px-4 sm:py-5 shadow-card transition-all duration-300 hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-[0_14px_30px_-14px_rgba(234,106,31,0.45)]"
                 >
                   <span
                     aria-label={`Rank ${i + 1}`}
-                    className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl font-heading text-base font-extrabold tabular-nums transition-all duration-300 group-hover:scale-105 ${
+                    className={`flex h-9 w-9 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-lg sm:rounded-xl font-heading text-sm sm:text-base font-extrabold tabular-nums transition-all duration-300 group-hover:scale-105 ${
                       i < 3
                         ? 'bg-gradient-to-br from-primary-400 to-primary-600 text-white shadow-md shadow-primary/25'
                         : 'bg-primary-50 text-primary group-hover:bg-primary group-hover:text-white'
@@ -507,16 +511,16 @@ export default async function HomePage() {
                   </span>
 
                   <div className="min-w-0 flex-1">
-                    <h3 className="truncate text-base font-bold font-heading leading-tight text-gray-900 transition-colors group-hover:text-primary">{s.name}</h3>
-                    <p className="mt-1 flex items-center gap-1 text-[13px] text-gray-500">
+                    <h3 className="truncate text-[15px] sm:text-base font-bold font-heading leading-tight text-gray-900 transition-colors group-hover:text-primary">{s.name}</h3>
+                    <p className="mt-0.5 sm:mt-1 flex items-center gap-1 text-xs sm:text-[13px] text-gray-500">
                       <svg className="h-3 w-3 shrink-0 text-gray-400" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M17.657 16.657L13.414 20.9a2 2 0 01-2.828 0l-4.243-4.243a8 8 0 1111.314 0z" /><path strokeLinecap="round" strokeLinejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
                       <span className="truncate">{[s.areaName, s.cityName].filter(Boolean).join(', ')}</span>
                     </p>
                   </div>
 
                   <div className="shrink-0 text-right">
-                    <div className="font-heading text-lg font-extrabold leading-none text-gray-900 tabular-nums">{s.propertyCount}</div>
-                    <div className="mt-1 text-[10px] font-medium uppercase tracking-wide text-gray-400">listings</div>
+                    <div className="font-heading text-base sm:text-lg font-extrabold leading-none text-gray-900 tabular-nums">{s.propertyCount}</div>
+                    <div className="mt-1 text-[9px] sm:text-[10px] font-medium uppercase tracking-wide text-gray-400">listings</div>
                   </div>
 
                   {/* Popularity against the #1 society. */}
