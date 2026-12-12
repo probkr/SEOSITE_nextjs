@@ -132,8 +132,11 @@ Merge your change into `main` and push. GitHub Actions (`.github/workflows/deplo
 
 Follow each run in the repo's **Actions** tab. A push that doesn't reach `main` deploys nothing.
 
-Never edit tracked files on the server: `deploy.sh` stops if it finds any. `.env` files aren't
-tracked, so they stay on the server. After changing one, run:
+Avoid editing tracked files on the server. Before deploying, `deploy.sh` saves any tracked edits
+in a Git stash and logs its reference, then deploys the requested GitHub commit; stashed edits
+are retained on the server but are not deployed. Review and commit intentional changes through
+GitHub rather than reapplying them to the server worktree. `.env` files aren't tracked, so they
+stay on the server. After changing one, run:
 
 ```bash
 docker compose up -d --force-recreate --no-deps api

@@ -19,8 +19,13 @@ fail() { echo "[deploy] ERROR: $*" >&2; exit 1; }
 exec 9>.git/deploy.lock
 flock -n 9 || fail 'another deploy is already running'
 
-[ -z "$(git status --porcelain --untracked-files=no)" ] \
-  || fail 'tracked files were edited on the server; commit those changes through GitHub first'
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+  git stash push --quiet --message "preserve tracked server edits before deploy ${SHA:0:7}" \
+    || fail 'could not preserve tracked server edits in a Git stash'
+  [ -z "$(git status --porcelain --untracked-files=no)" ] \
+    || fail 'tracked files remain edited after stashing; deployment aborted'
+  log "preserved tracked server edits in stash $(git rev-parse --short 'stash@{0}')"
+fi
 
 git fetch --quiet origin main
 git merge-base --is-ancestor "$SHA" origin/main || fail "$SHA is not on main"
