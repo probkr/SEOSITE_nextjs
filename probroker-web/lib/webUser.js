@@ -82,6 +82,12 @@ async function loadUser() {
   return res;
 }
 
+// One-off check for click handlers, where a hook won't do: { user } when logged in,
+// { user: null } for guests, { offline: true } when the API can't be reached. Shares the cache above.
+export function getWebUser() {
+  return loadUser();
+}
+
 // undefined while loading, null for guests, { name, phone, email, freeCredits } when logged in.
 export function useWebUser() {
   const [user, setUser] = useState(undefined);

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import DownloadAppButton from './DownloadAppButton';
 
 const COLS = [
   {
@@ -70,6 +71,7 @@ export default function Footer({ settings } = {}) {
               </span>
             ))}
           </div>
+          <DownloadAppButton className="mt-5 inline-flex items-center gap-2 h-10 px-4 rounded-full bg-white/10 text-white text-sm font-semibold hover:bg-primary transition-colors" />
         </div>
         {COLS.map((col) => (
           <div key={col.title}>

@@ -1,0 +1,15 @@
+{
+  "id": "/",
+  "name": "AllFlats - Buy, Sell & Rent Property",
+  "short_name": "AllFlats",
+  "description": "Verified flats, houses and shops for sale and rent in Ahmedabad and Gandhinagar.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#EA6A1F",
+  "background_color": "#ffffff",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

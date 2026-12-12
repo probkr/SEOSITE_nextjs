@@ -1,5 +1,25 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { getWebUser } from '@/lib/webUser';
+import { openLogin } from '@/lib/loginModal';
+
+const SAVED_KEY = 'pb_saved_properties';
+
+function readSavedIds() {
+  try {
+    const ids = JSON.parse(localStorage.getItem(SAVED_KEY) || '[]');
+    return Array.isArray(ids) ? ids : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeSaved(id, on) {
+  try {
+    const ids = readSavedIds().filter((x) => x !== id);
+    localStorage.setItem(SAVED_KEY, JSON.stringify(on ? [...ids, id] : ids));
+  } catch {}
+}
 
 // mapQuery is optional: when given, a third button opens that search in Google Maps.
 // bordered: for a white background (the row card's details), where the shadow alone is too faint.
@@ -12,22 +32,29 @@ export default function CardActions({ id, title, path, mapQuery, bordered = fals
 
   useEffect(() => {
     if (!id) return;
-    try {
-      const ids = JSON.parse(localStorage.getItem('pb_saved_properties') || '[]');
-      setSaved(ids.includes(id));
-    } catch {}
+    setSaved(readSavedIds().includes(id));
   }, [id]);
 
-  function toggleSave(e) {
+  function save() {
+    writeSaved(id, true);
+    setSaved(true);
+  }
+
+  // Saving needs a login: guests get the login popup, and the property is saved once they're in.
+  // Removing a saved property never asks.
+  async function toggleSave(e) {
     e.preventDefault();
     e.stopPropagation();
     if (!id) return;
-    try {
-      const ids = JSON.parse(localStorage.getItem('pb_saved_properties') || '[]');
-      const next = saved ? ids.filter((x) => x !== id) : [...ids, id];
-      localStorage.setItem('pb_saved_properties', JSON.stringify(next));
-      setSaved(!saved);
-    } catch {}
+    if (saved) {
+      writeSaved(id, false);
+      setSaved(false);
+      return;
+    }
+    const res = await getWebUser();
+    // offline only happens with a session cookie present, so treat it as logged in.
+    if (res.user || res.offline) save();
+    else openLogin({ onSuccess: save });
   }
 
   async function share(e) {

@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import HeaderSearch from './HeaderSearch';
 import EditProfileModal from './auth/EditProfileModal';
+import DownloadAppButton from './DownloadAppButton';
 import { useWebUser, logoutWebUser } from '@/lib/webUser';
 import { openLogin } from '@/lib/loginModal';
 import { CITIES, CITY_EVENT, CITY_STORAGE_KEY } from '@/lib/config';
@@ -326,6 +327,8 @@ function MobileMenu({ withSearch }) {
       <Link href="/post-property/" className={`${postBtnCls(false)} !flex md:!hidden w-full justify-center !h-11 mt-3`}>
         {plusIcon}Post Property <span className={freeBadgeCls}>Free</span>
       </Link>
+      {/* Phones only (the header shows it from md up). Renders nothing inside the installed app. */}
+      <DownloadAppButton className="flex md:hidden w-full items-center justify-center gap-2 h-11 mt-2 rounded-full border border-primary/30 text-primary text-sm font-semibold hover:bg-primary-50 transition-colors" />
     </div>
   );
 }
@@ -566,6 +569,15 @@ export default function Header({ settings } = {}) {
         </nav>
 
         <div className="flex items-center gap-2">
+          {/* Tablets and up; phones have it in the menu. Icon only until xl, where there's room for the label. */}
+          <DownloadAppButton
+            labelClassName="hidden xl:inline"
+            className={`hidden md:inline-flex items-center gap-1.5 h-10 px-3 xl:px-3.5 rounded-full border whitespace-nowrap shrink-0 text-sm font-semibold transition-colors ${
+              onDark
+                ? 'text-white border-white/30 bg-white/10 hover:bg-white/20'
+                : 'text-gray-700 border-gray-200 bg-white/60 hover:border-primary hover:text-primary'
+            }`}
+          />
           <Link href="/post-property/" className={postBtnCls(onDark)}>
             {plusIcon}Post Property <span className={freeBadgeCls}>Free</span>
           </Link>
