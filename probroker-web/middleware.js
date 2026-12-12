@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 
 const ADMIN_COOKIE_NAME = 'admin_token';
+const ADMIN_SESSION_MS = 12 * 60 * 60 * 1000;
 
 // Reads the JWT payload without verifying it. Only used to route the browser: the Express API
 // verifies the signature (and the ADMIN_PHONES allow-list) on every admin data request.
@@ -25,7 +26,9 @@ export function middleware(request) {
 
   const token = request.cookies.get(ADMIN_COOKIE_NAME)?.value;
   const payload = token ? readPayload(token) : null;
-  const valid = payload && payload.via === 'otp' && (!payload.exp || payload.exp * 1000 > Date.now());
+  // Admin sessions end 12 hours after login (same limit the API enforces in adminAuth.js).
+  const fresh = payload && payload.iat && Date.now() - payload.iat * 1000 < ADMIN_SESSION_MS;
+  const valid = fresh && payload.via === 'otp' && (!payload.exp || payload.exp * 1000 > Date.now());
   if (!valid) {
     const loginUrl = new URL('/admin/login', request.url);
     loginUrl.searchParams.set('next', pathname);

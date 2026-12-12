@@ -11,12 +11,10 @@ const City = require('../models/City');
 const { normalizePhone, isValidPhone, maskPhone, issueOtp, checkOtp } = require('../services/otpService');
 const WebUser = require('../models/WebUser');
 const { getCurrentUser, setUserSession, clearUserSession } = require('../middleware/userAuth');
-const { adminPhones } = require('../middleware/adminAuth');
+const { adminPhones, ADMIN_SESSION_SECONDS } = require('../middleware/adminAuth');
 const { ensureWallet, creditBalance } = require('../services/creditService');
 const { sessionCookieOpts } = require('../config/cookies');
 const { uploadToImageService } = require('./adsController');
-
-const cookieOpts = () => ({ ...sessionCookieOpts(), maxAge: 7 * 24 * 60 * 60 * 1000 });
 
 // ---------- OTP ----------
 // The only purposes a caller may name on /otp/*. Admin and WebUser flows set their own purpose
@@ -158,14 +156,16 @@ exports.adminVerifyOtp = async (req, res) => {
   if (!check.ok) return res.status(check.status).json({ success: false, error: check.error });
 
   const token = jwt.sign({ isAdmin: true, via: 'otp', phone, username: maskPhone(phone) }, process.env.SECRET_KEY, {
-    expiresIn: process.env.JWT_EXPIRES_IN || '7d',
+    expiresIn: ADMIN_SESSION_SECONDS,
   });
-  res.cookie('admin_token', token, cookieOpts());
+  res.cookie('admin_token', token, { ...sessionCookieOpts(), maxAge: ADMIN_SESSION_SECONDS * 1000 });
   res.json({ success: true });
 };
 
 exports.adminMe = async (req, res) => {
-  res.json({ phone: req.admin.phone, username: req.admin.username });
+  // expiresAt lets the panel sign itself out when the 12-hour session ends, even with the tab left open.
+  const expiresAt = (Math.min(req.admin.exp || Infinity, req.admin.iat + ADMIN_SESSION_SECONDS)) * 1000;
+  res.json({ phone: req.admin.phone, username: req.admin.username, expiresAt });
 };
 
 exports.adminLogout = async (req, res) => {

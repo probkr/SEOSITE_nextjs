@@ -6,6 +6,7 @@ import PropertyCard from '@/components/PropertyCard';
 import JsonLd from '@/components/JsonLd';
 import HomeSearchWidget from '@/components/HomeSearchWidget';
 import HeroPointsTicker from '@/components/HeroPointsTicker';
+import CountUp from '@/components/CountUp';
 import { CITY_LANDMARKS } from '@/lib/cityLandmarks';
 import { organizationSchema, websiteSchema } from '@/lib/schema';
 
@@ -183,10 +184,11 @@ export default async function HomePage() {
   const totalListings = totalStats?.total || 0;
   const cityNames = (cities || []).map((c) => c.name);
   const whyStats = [
-    { value: totalListings ? `${totalListings.toLocaleString('en-IN')}+` : '2,000+', label: 'Verified Listings' },
-    { value: '₹0', label: 'Free to List Your Property' },
-    { value: String(cityNames.length || 2), label: `Cities: ${cityNames.length ? cityNames.join(', ') : 'Ahmedabad & Gandhinagar'}` },
+    { to: totalListings || 2000, suffix: '+', label: 'Verified Listings' },
+    { to: 0, prefix: '₹', label: 'To list your property' },
+    { to: cityNames.length || 2, label: cityNames.length ? cityNames.join(' · ') : 'Ahmedabad · Gandhinagar' },
   ];
+  const maxSocietyCount = Math.max(1, ...topSocieties.map((s) => s.propertyCount || 0));
 
   const orgLd = organizationSchema();
   const websiteLd = websiteSchema();
@@ -393,76 +395,137 @@ export default async function HomePage() {
       </section>
 
       {/* Why AllFlats */}
+      {/* Dark navy panel (logo navy, primary-900) so this band stands apart from the white
+          card rows around it. Glows drift slowly; cards and stats rise in on scroll (.reveal). */}
       <section className="container-px section-py">
-        <div className="grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] gap-8 lg:gap-12 items-center">
-          <div>
-            <h2 className="text-2xl md:text-3xl font-bold font-heading text-gray-900">
-              Why Choose <span className="text-primary">AllFlats</span>
-            </h2>
-            <p className="mt-2 text-gray-500">Everything you need for a hassle-free property search</p>
-
-            <dl className="mt-6 grid grid-cols-3 divide-x divide-gray-200 rounded-2xl bg-white border border-gray-100 shadow-card py-4">
-              {whyStats.map((s) => (
-                <div key={s.label} className="px-3 md:px-4 text-center">
-                  <dt className="sr-only">{s.label}</dt>
-                  <dd className="text-xl md:text-2xl font-extrabold font-heading text-primary">{s.value}</dd>
-                  <dd className="mt-0.5 text-[11px] md:text-xs text-gray-500 leading-snug">{s.label}</dd>
-                </div>
-              ))}
-            </dl>
+        <div className="relative isolate overflow-clip rounded-3xl bg-primary-900 px-5 py-7 sm:px-7 md:px-9 md:py-9">
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10">
+            <div className="absolute inset-0 bg-dot-grid [mask-image:radial-gradient(ellipse_at_top_left,black_20%,transparent_70%)]" />
+            <div className="absolute -top-24 -left-20 h-64 w-64 rounded-full bg-primary/30 blur-3xl motion-safe:animate-blob" />
+            <div className="absolute -bottom-32 right-0 h-72 w-72 rounded-full bg-accent/20 blur-3xl motion-safe:animate-blob [animation-delay:-7s]" />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {WHY_FEATURES.map((f) => (
-              <div key={f.title} className="flex gap-3 p-4 bg-white rounded-2xl border border-gray-100 shadow-card hover:border-primary/30 transition-colors">
-                <div className="w-10 h-10 shrink-0 rounded-xl bg-primary-50 text-primary flex items-center justify-center">
-                  <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" aria-hidden="true">{f.icon}</svg>
-                </div>
-                <div className="min-w-0">
-                  <h3 className="font-bold text-[15px] text-gray-900 leading-tight">{f.title}</h3>
-                  <p className="mt-1 text-sm text-gray-500 leading-snug">{f.text}</p>
-                </div>
-              </div>
-            ))}
+          <div className="grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] gap-6 lg:gap-10 items-center">
+            <div className="reveal">
+              <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-primary-200">
+                <span aria-hidden="true" className="relative flex h-2 w-2">
+                  <span className="absolute inline-flex h-full w-full rounded-full bg-primary-300 opacity-75 motion-safe:animate-ping" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-primary-300" />
+                </span>
+                Why AllFlats
+              </span>
+              <h2 className="mt-3 text-2xl md:text-3xl font-extrabold font-heading !text-white tracking-tight leading-[1.1]">
+                Why choose{' '}
+                <span className="bg-gradient-to-r from-primary-300 via-primary-400 to-accent bg-clip-text text-transparent">AllFlats</span>
+              </h2>
+              <p className="mt-2 max-w-md text-sm md:text-[15px] text-gray-300 leading-relaxed">
+                Everything you need for a hassle-free property search, from first look to final handshake.
+              </p>
+
+              <dl className="mt-5 grid grid-cols-3 gap-2">
+                {whyStats.map((s, i) => (
+                  <div
+                    key={s.label}
+                    style={{ '--reveal-i': i + 1 }}
+                    className="reveal min-w-0 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 backdrop-blur-sm"
+                  >
+                    <dt className="sr-only">{s.label}</dt>
+                    <dd className="text-lg md:text-xl font-extrabold font-heading text-white">
+                      <CountUp to={s.to} prefix={s.prefix} suffix={s.suffix} />
+                    </dd>
+                    <dd className="mt-0.5 text-[10px] md:text-[11px] text-gray-400 leading-snug">{s.label}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {WHY_FEATURES.map((f, i) => (
+                <li key={f.title} className="reveal" style={{ '--reveal-i': i }}>
+                  <div className="group relative h-full overflow-hidden rounded-xl border border-white/10 bg-white/[0.04] p-4 transition-all duration-300 hover:-translate-y-1 hover:border-primary/40 hover:bg-white/[0.07] hover:shadow-[0_20px_50px_-15px_rgba(234,106,31,0.35)]">
+                    {/* Light sweep across the card on hover. */}
+                    <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/10 to-transparent opacity-0 transition-all duration-700 group-hover:left-[120%] group-hover:opacity-100" />
+                    <div className="flex items-start justify-between">
+                      <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-primary-400 to-primary-600 text-white shadow-lg shadow-primary/30 transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-6">
+                        <svg className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" aria-hidden="true">{f.icon}</svg>
+                      </div>
+                      <span aria-hidden="true" className="font-heading text-xl font-extrabold text-white/[0.07] transition-colors duration-300 group-hover:text-primary/30">
+                        {String(i + 1).padStart(2, '0')}
+                      </span>
+                    </div>
+                    <h3 className="mt-3 text-[15px] font-bold font-heading !text-white leading-tight">{f.title}</h3>
+                    <p className="mt-1 text-[13px] text-gray-400 leading-snug">{f.text}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
           </div>
         </div>
       </section>
 
       {/* Societies */}
-      <section className="container-px section-py">
-        <div className="flex items-end justify-between gap-4 mb-6">
+      {/* Slim ranked rows: rank, name + area, listing count; a thin bar on the bottom edge
+          shows each society's listings against the #1. */}
+      <section className="container-px pt-12 md:pt-16 pb-5 md:pb-6">
+        <div className="reveal flex items-end justify-between gap-4 mb-5">
           <div>
-            <h2 className="text-2xl md:text-3xl font-bold font-heading text-gray-900">Top Societies</h2>
+            <span className="inline-flex items-center gap-1 rounded-full bg-primary-50 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-primary">
+              <svg className="h-3 w-3" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L10 14.9l-5.2 2.7 1-5.8L1.5 7.7l5.9-.9z" /></svg>
+              Most Popular
+            </span>
+            <h2 className="mt-2 text-2xl md:text-3xl font-extrabold font-heading text-gray-900 tracking-tight leading-tight">
+              Top <span className="bg-gradient-to-r from-primary-400 via-primary to-primary-600 bg-clip-text text-transparent">Societies</span>
+            </h2>
             <p className="mt-1 text-sm text-gray-500">Popular societies with the most active listings</p>
           </div>
-          <Link href="/societies/" className="shrink-0 inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline">
-            View All
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" /></svg>
+          <Link
+            href="/societies/"
+            className="group shrink-0 inline-flex items-center gap-1 rounded-full border border-gray-200 bg-white px-3.5 py-1.5 text-sm font-semibold text-gray-800 transition-all hover:border-primary hover:bg-primary hover:text-white hover:shadow-lg hover:shadow-primary/25"
+          >
+            View all
+            <svg className="h-4 w-4 transition-transform group-hover:translate-x-0.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" /></svg>
           </Link>
         </div>
 
         {topSocieties.length > 0 && (
           <ol className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {topSocieties.map((s) => (
-              <li key={s.id}>
+            {topSocieties.map((s, i) => (
+              <li key={s.id} className="reveal" style={{ '--reveal-i': i % 4 }}>
                 <Link
                   href={s.citySlug && s.areaSlug ? `/${s.citySlug}/${s.areaSlug}/${s.slug}` : '/societies/'}
-                  className="group flex items-start gap-3 p-4 h-full bg-white rounded-2xl border border-gray-100 shadow-card hover:border-primary/30 hover:shadow-float transition-all duration-200"
+                  className="group relative flex items-center gap-3 overflow-clip rounded-xl border border-gray-100 bg-white py-5 pl-4 pr-4 shadow-card transition-all duration-300 hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-[0_14px_30px_-14px_rgba(234,106,31,0.45)]"
                 >
-                  <div className="w-11 h-11 shrink-0 rounded-xl bg-primary-50 text-primary flex items-center justify-center">
-                    <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M3 21h18" /><path d="M5 21V5a1 1 0 011-1h8a1 1 0 011 1v16" /><path d="M15 9h3a1 1 0 011 1v11" /><path d="M8.5 8h3M8.5 12h3M8.5 16h3" />
-                    </svg>
-                  </div>
+                  <span
+                    aria-label={`Rank ${i + 1}`}
+                    className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl font-heading text-base font-extrabold tabular-nums transition-all duration-300 group-hover:scale-105 ${
+                      i < 3
+                        ? 'bg-gradient-to-br from-primary-400 to-primary-600 text-white shadow-md shadow-primary/25'
+                        : 'bg-primary-50 text-primary group-hover:bg-primary group-hover:text-white'
+                    }`}
+                  >
+                    {String(i + 1).padStart(2, '0')}
+                  </span>
+
                   <div className="min-w-0 flex-1">
-                    <h3 className="font-bold text-[15px] text-gray-900 leading-tight truncate group-hover:text-primary transition-colors">{s.name}</h3>
-                    <p className="mt-1 text-xs text-gray-500 truncate">
-                      {[s.areaName, s.cityName].filter(Boolean).join(', ')}
+                    <h3 className="truncate text-base font-bold font-heading leading-tight text-gray-900 transition-colors group-hover:text-primary">{s.name}</h3>
+                    <p className="mt-1 flex items-center gap-1 text-[13px] text-gray-500">
+                      <svg className="h-3 w-3 shrink-0 text-gray-400" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M17.657 16.657L13.414 20.9a2 2 0 01-2.828 0l-4.243-4.243a8 8 0 1111.314 0z" /><path strokeLinecap="round" strokeLinejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+                      <span className="truncate">{[s.areaName, s.cityName].filter(Boolean).join(', ')}</span>
                     </p>
-                    <span className="inline-block mt-2.5 px-2.5 py-0.5 rounded-full bg-primary-50 text-primary text-xs font-semibold">
-                      {s.propertyCount} Properties
-                    </span>
                   </div>
+
+                  <div className="shrink-0 text-right">
+                    <div className="font-heading text-lg font-extrabold leading-none text-gray-900 tabular-nums">{s.propertyCount}</div>
+                    <div className="mt-1 text-[10px] font-medium uppercase tracking-wide text-gray-400">listings</div>
+                  </div>
+
+                  {/* Popularity against the #1 society. */}
+                  <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-[3px] bg-gray-100">
+                    <span
+                      className="reveal-bar block h-full bg-gradient-to-r from-primary-400 to-accent"
+                      style={{ width: `${Math.max(8, Math.round(((s.propertyCount || 0) / maxSocietyCount) * 100))}%` }}
+                    />
+                  </span>
                 </Link>
               </li>
             ))}
@@ -471,24 +534,41 @@ export default async function HomePage() {
       </section>
 
       {/* Top areas */}
+      {/* Sits right under Top Societies (small top padding) as a row of locality chips. */}
       {topAreas.length > 0 && (
-        <section className="container-px section-py">
-          <div className="rounded-3xl bg-primary-50/40 px-5 py-8 md:px-10 md:py-10">
-            <h2 className="text-2xl md:text-3xl font-bold font-heading text-gray-900">Top Areas</h2>
-            <p className="mt-1 text-gray-500">Localities with the most properties available right now</p>
-            <ul className="mt-7 flex flex-wrap gap-x-6 gap-y-6 md:gap-x-8">
-              {topAreas.map((a) => (
-                <li key={a.id}>
-                  <Link href={`/${a.citySlug || 'ahmedabad'}/${a.slug}`} className="group flex flex-col items-center gap-2.5 w-20 md:w-24">
-                    <span className="w-[72px] h-[72px] rounded-full bg-white border border-gray-100 shadow-card flex items-center justify-center text-lg font-extrabold font-heading text-primary group-hover:bg-primary group-hover:text-white group-hover:border-primary transition-colors">
-                      {a.propertyCount}
-                    </span>
-                    <span className="text-sm text-gray-700 text-center leading-tight group-hover:text-primary transition-colors">{a.name}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+        <section className="container-px pt-5 md:pt-6 pb-12 md:pb-16">
+          <div className="reveal flex items-end justify-between gap-4 mb-5">
+            <div>
+              <span className="inline-flex items-center gap-1 rounded-full bg-primary-50 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-primary">
+                <svg className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="2.4" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M3 17l6-6 4 4 8-8M15 7h6v6" /></svg>
+                Trending Localities
+              </span>
+              <h2 className="mt-2 text-2xl md:text-3xl font-extrabold font-heading text-gray-900 tracking-tight leading-tight">
+                Top <span className="bg-gradient-to-r from-primary-400 via-primary to-primary-600 bg-clip-text text-transparent">Areas</span>
+              </h2>
+              <p className="mt-1 text-sm text-gray-500">Localities with the most properties available right now</p>
+            </div>
           </div>
+
+          <ul className="flex flex-wrap gap-2.5">
+            {topAreas.map((a, i) => (
+              <li key={a.id} className="reveal" style={{ '--reveal-i': i % 5 }}>
+                <Link
+                  href={`/${a.citySlug || 'ahmedabad'}/${a.slug}`}
+                  className="group inline-flex items-center gap-2 rounded-full border border-gray-200 bg-white py-1.5 pl-1.5 pr-4 text-sm shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:border-primary hover:bg-primary hover:shadow-lg hover:shadow-primary/25"
+                >
+                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary-50 text-primary transition-colors duration-300 group-hover:bg-white/20 group-hover:text-white">
+                    <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M17.657 16.657L13.414 20.9a2 2 0 01-2.828 0l-4.243-4.243a8 8 0 1111.314 0z" /><path strokeLinecap="round" strokeLinejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+                  </span>
+                  <span className="font-semibold text-gray-800 transition-colors group-hover:text-white">{a.name}</span>
+                  <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-bold tabular-nums text-gray-600 transition-colors group-hover:bg-white/20 group-hover:text-white">
+                    {(a.propertyCount || 0).toLocaleString('en-IN')}
+                  </span>
+                  <svg className="-ml-1 h-3.5 w-0 opacity-0 transition-all duration-300 group-hover:ml-0 group-hover:w-3.5 group-hover:opacity-100 text-white" fill="none" stroke="currentColor" strokeWidth="2.4" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" /></svg>
+                </Link>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 

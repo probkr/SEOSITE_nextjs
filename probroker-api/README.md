@@ -29,7 +29,7 @@ the database.
 | `CORS_ORIGINS` | Comma-separated allowed origins for the Next.js app(s) | (FastAPI CORSMiddleware) |
 | `SECRET_KEY` | JWT signing secret for both admin and OTP-user sessions | `os.environ.get('SECRET_KEY')` (session signing) |
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` | Single-admin credentials checked on login | `os.environ.get('ADMIN_USERNAME'/'ADMIN_PASSWORD')` |
-| `JWT_EXPIRES_IN` | JWT/cookie lifetime (default `7d`) | (session cookie lifetime) |
+| `JWT_EXPIRES_IN` | Website user JWT/cookie lifetime (default `7d`); admin sessions are fixed at 12 hours | (session cookie lifetime) |
 | `R2_ENDPOINT` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `R2_BUCKET_NAME` / `R2_PUBLIC_URL` | Cloudflare R2 (S3-compatible) storage | same names in `services/r2_storage.py` |
 | `TWOFACTOR_API_KEY` / `TWOFACTOR_TEMPLATE` | 2Factor.in SMS OTP provider | same names in `services/sms_service.py`. If SMS fails, OTP requests return an error. |
 | `OTP_DEV_MODE` | Local development only: `true` returns `dev_otp` in the response when SMS fails. Ignored when `NODE_ENV=production`; never set it on a server. | (new) |

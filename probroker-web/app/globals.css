@@ -21,6 +21,41 @@ a { @apply no-underline; }
 
 .bg-brand-hero { @apply bg-brand-gradient; }
 
+/* Scroll-in animations, pure CSS (no JS). Only browsers with scroll-driven animations run them;
+   everyone else (and reduced-motion users) just sees the content. Put .reveal on a wrapper, not on
+   an element with hover transforms: the animation holds `transform` and would block them.
+   --reveal-i staggers items in the same row. No overflow-hidden on an ancestor: view() follows
+   the nearest scroll container and overflow:hidden makes one, freezing the animation; use overflow-clip. */
+@keyframes reveal-up {
+  from { opacity: 0; transform: translateY(32px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes bar-grow {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .reveal {
+      animation: reveal-up linear both;
+      animation-timeline: view();
+      animation-range: entry calc(var(--reveal-i, 0) * 6%) entry calc(55% + var(--reveal-i, 0) * 6%);
+    }
+    .reveal-bar {
+      transform-origin: left;
+      animation: bar-grow linear both;
+      animation-timeline: view();
+      animation-range: cover 0% cover 30%;
+    }
+  }
+}
+
+/* Faint dot grid for dark panels. */
+.bg-dot-grid {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.09) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
 .badge { @apply inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full; }
 
 /* On listing pages the header sits on top of the sticky filter strip: make it solid (content

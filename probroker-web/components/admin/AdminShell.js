@@ -120,6 +120,25 @@ export default function AdminShell({ children }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLogin]);
 
+  // Admin sessions last 12 hours. Sign out when that time is up, even if the tab stays open.
+  // Also checks when the tab comes back into view, since timers in sleeping tabs can fire late.
+  const expiresAt = admin?.expiresAt;
+  useEffect(() => {
+    if (isLogin || !expiresAt) return undefined;
+    let done = false;
+    const expire = () => {
+      if (done || Date.now() < expiresAt) return;
+      done = true;
+      clientFetch('/admin/logout', { method: 'POST' }).catch(() => {})
+        .finally(() => router.replace(`/admin/login?next=${encodeURIComponent(window.location.pathname)}`));
+    };
+    const timer = setTimeout(expire, Math.max(0, expiresAt - Date.now()) + 1000);
+    const onVisible = () => { if (document.visibilityState === 'visible') expire(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', onVisible); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLogin, expiresAt]);
+
   if (isLogin) {
     return <>{children}</>;
   }
